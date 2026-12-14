@@ -1,5 +1,5 @@
 --[[
-	Zenith UI Library  v1.2.0
+	Zenith UI Library  v1.3.0
 	UI library สำหรับ Roblox (เขียนด้วย Luau) | คู่มือเต็มอยู่ใน README.md
 
 	local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/YOUR_NAME/ZenithUI/main/ZenithUI.lua"))()
@@ -19,7 +19,7 @@ local TextService = game:GetService("TextService")
 local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 
-local Library = {Version = "1.2.0"}
+local Library = {Version = "1.3.0"}
 
 ----------------------------------------------------------------
 -- SHARED: THEMES / ICONS / HELPERS (ใช้ร่วมกันทุกหน้าต่าง)
@@ -28,13 +28,14 @@ local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
 
 local THEMES = {
 	Zenith = {
-		win = rgb(16, 17, 21), winA = rgb(19, 20, 25), winB = rgb(12, 13, 17),
-		top = rgb(17, 22, 28), card = rgb(19, 24, 30), cardLine = rgb(40, 51, 58),
-		topLine = rgb(30, 42, 50), footLine = rgb(32, 34, 38), tabOn = rgb(27, 31, 40), tabLine = rgb(150, 158, 176),
-		text = rgb(246, 248, 252), sub = rgb(164, 169, 181), mute = rgb(124, 132, 146),
-		accent = rgb(52, 211, 153), glow = rgb(34, 190, 170), border = rgb(40, 56, 62),
-		btn = rgb(26, 32, 43), btnLine = rgb(48, 57, 72), btnHover = rgb(33, 41, 54), btnHoverLine = rgb(84, 96, 118), off = rgb(48, 54, 66),
-		logoA = rgb(72, 82, 100), logoB = rgb(30, 35, 46), coverA = rgb(32, 38, 52), coverB = rgb(18, 21, 29),
+		win = rgb(10, 10, 11), winA = rgb(46, 46, 50), winB = rgb(4, 4, 5),
+		top = rgb(18, 18, 20), card = rgb(22, 22, 25), cardLine = rgb(58, 58, 63),
+		topLine = rgb(52, 52, 57), footLine = rgb(38, 38, 42), tabOn = rgb(42, 42, 47), tabLine = rgb(222, 222, 226),
+		text = rgb(250, 250, 250), sub = rgb(176, 176, 181), mute = rgb(128, 128, 134),
+		accent = rgb(238, 238, 240), glow = rgb(205, 205, 210), border = rgb(72, 72, 78),
+		btn = rgb(30, 30, 34), btnLine = rgb(64, 64, 70), btnHover = rgb(42, 42, 47), btnHoverLine = rgb(150, 150, 156), off = rgb(58, 58, 64),
+		knobOn = rgb(14, 14, 16),
+		logoA = rgb(120, 120, 126), logoB = rgb(30, 30, 34), coverA = rgb(84, 84, 90), coverB = rgb(8, 8, 9),
 	},
 	Winter = {
 		win = rgb(12, 22, 38), winA = rgb(20, 38, 64), winB = rgb(9, 18, 34),
@@ -43,10 +44,10 @@ local THEMES = {
 		text = rgb(246, 251, 255), sub = rgb(178, 202, 230), mute = rgb(132, 158, 188),
 		accent = rgb(120, 200, 250), glow = rgb(140, 210, 252), border = rgb(104, 146, 190),
 		btn = rgb(34, 56, 90), btnLine = rgb(78, 114, 156), btnHover = rgb(42, 68, 106), btnHoverLine = rgb(144, 194, 238), off = rgb(56, 80, 116),
-		logoA = rgb(160, 198, 230), logoB = rgb(44, 70, 104), coverA = rgb(44, 68, 104), coverB = rgb(13, 22, 38),
+		knobOn = rgb(255, 255, 255), logoA = rgb(160, 198, 230), logoB = rgb(44, 70, 104), coverA = rgb(44, 68, 104), coverB = rgb(13, 22, 38),
 	},
 }
-local THEME_META = {Zenith = {"star", "Brand dark"}, Winter = {"snowflake", "Clean frost"}}
+local THEME_META = {Zenith = {"star", "Black & white"}, Winter = {"snowflake", "Clean frost"}}
 local THEME_ORDER = {"Zenith", "Winter"}
 
 -- เพิ่มธีมของคุณเอง: ใส่เฉพาะสีที่อยากเปลี่ยน ที่เหลือจะยืมจากธีม Zenith
@@ -139,7 +140,7 @@ local function tweenE(o, t, p, style, dir)
 	TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), p):Play()
 end
 local function tween(o, t, p) tweenE(o, t, p) end
-local function round(r) return Instance.new("UICorner") and (function()
+local function round(r) return (function()
 	local c = Instance.new("UICorner")
 	c.CornerRadius = r == "full" and UDim.new(0.5, 0) or UDim.new(0, r)
 	return c
@@ -161,6 +162,32 @@ local function getParent()
 	if ok and ui then return ui end
 	return Players.LocalPlayer:WaitForChild("PlayerGui")
 end
+
+-- แปลง asset id (Decal/Image) เป็น URL ที่ ImageLabel แสดงได้: เดาแบบ rbxassetid ก่อน แล้วลองแกะ Decal ผ่าน GetObjects
+local imgCache = {}
+local function resolveImage(id, cb)
+	if id == nil or id == "" then return end
+	local str = tostring(id)
+	if str:find("rbxassetid://", 1, true) or str:find("rbxthumb", 1, true) or str:find("http", 1, true) then cb(str); return end
+	local n = str:match("%d+")
+	if not n then return end
+	if imgCache[n] ~= nil then cb(imgCache[n] or ("rbxassetid://" .. n)); return end
+	cb("rbxassetid://" .. n)
+	task.spawn(function()
+		local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. n) end)
+		local url = false
+		if ok and type(objs) == "table" and objs[1] then
+			local o = objs[1]
+			if o:IsA("Decal") or o:IsA("Texture") then url = o.Texture
+			elseif o:IsA("ImageLabel") or o:IsA("ImageButton") then url = o.Image end
+			pcall(function() o:Destroy() end)
+		end
+		if type(url) ~= "string" or url == "" then url = false end
+		imgCache[n] = url
+		if url then pcall(cb, url) end
+	end)
+end
+Library.ResolveImage = resolveImage
 
 local LOOSE = {"Button", "ButtonRow", "Toggle", "Slider", "Dropdown", "Input", "Keybind", "ColorPicker", "InfoRow", "Hint", "ThemePicker", "Label", "Paragraph", "Section", "Divider", "FilePicker", "ConfigManager", "ConfigShare"}
 
@@ -184,11 +211,33 @@ function Library.CreateWindow(a, b)
 		LoadingTime = 1.6,                        -- วินาที (ใช้เมื่อ LoadingManual = false)
 		LoadingSteps = nil,                       -- {"Loading assets", "Building interface", ...}
 		LoadingManual = false,                    -- true = ค้างหน้าโหลดจนเรียก Window:FinishLoading()
+		ContentScale = 1,                         -- ขนาดเฉพาะ "ข้างในฟังก์ชัน" (กรอบหน้าต่างไม่ขยายตาม) 0.6 - 1.6
+		Cover = "70378125898045",                 -- ปกค่าย: ใช้ในหน้าโหลด + แบนเนอร์หน้า Home ("" = ปิด)
+		WinterBackground = "131166840821374",     -- ภาพพื้นหลังธีม Winter ("" = ปิด)
+		FloatButton = nil,                        -- ปุ่มลอยเปิด/ปิดหน้าต่าง (nil = เปิดอัตโนมัติบนมือถือ)
+		LoadingTips = nil,                        -- {"ทิป 1", "ทิป 2", ...} แสดงสลับบนหน้าโหลด
+		PersistState = true,                      -- จำตำแหน่งหน้าต่าง / แท็บ / ขนาด / ค่าตั้ง
 	}
 	for k, v in pairs(user or {}) do CFG[k] = v end
 
 	local THEME_FILE = "ZenithUI_" .. CFG.Name .. "_theme.txt"
 	local GUI_NAME = "ZenithUI_" .. CFG.Name
+	local STATE_FILE = "ZenithUI_" .. CFG.Name .. "_state.json"
+	local State = {}
+	if CFG.PersistState ~= false then
+		pcall(function()
+			if isfile and isfile(STATE_FILE) then
+				local d = HttpService:JSONDecode(readfile(STATE_FILE))
+				if type(d) == "table" then State = d end
+			end
+		end)
+	end
+	local function saveState()
+		if CFG.PersistState == false then return end
+		pcall(function() if writefile then writefile(STATE_FILE, HttpService:JSONEncode(State)) end end)
+	end
+	local savedTab = State.tab
+	local contentScale = math.clamp(tonumber(State.contentScale) or tonumber(CFG.ContentScale) or 1, 0.6, 1.6)
 
 	----------------------------------------------------------------
 	-- PALETTE + THEMING
@@ -320,6 +369,22 @@ function Library.CreateWindow(a, b)
 	end
 	Scale:GetPropertyChangedSignal("Scale"):Connect(function() for _, u in ipairs(mirrors) do u.Scale = Scale.Scale end end)
 
+	-- ขนาดเฉพาะข้างในฟังก์ชัน: ปรับ UIScale ของพื้นที่คอนเทนต์เท่านั้น กรอบหน้าต่าง/แท็บ/แถบบนไม่ขยายตาม
+	local CSV = {v = contentScale}
+	local function uiS() return Scale.Scale * CSV.v end
+	local ScrollerList, contentHosts = {}, {}
+	local uiLive = false
+	local function lockScroll(lock)
+		for _, sc in ipairs(ScrollerList) do if sc.Parent then sc.ScrollingEnabled = not lock end end
+	end
+	local function setContentScale(v, silent)
+		v = math.clamp(math.floor((tonumber(v) or 1) * 100 + 0.5) / 100, 0.6, 1.6)
+		CSV.v = v
+		for _, fn in ipairs(contentHosts) do pcall(fn, v) end
+		State.contentScale = v
+		if not silent then saveState() end
+	end
+
 	local glowOn = true
 	local glowRings = {}
 	for i, tr in ipairs({0.84, 0.91, 0.96}) do
@@ -340,14 +405,38 @@ function Library.CreateWindow(a, b)
 		themed(function() wg.Color = ColorSequence.new(C.winA, C.winB) end)
 	end
 	local Inner = new("Frame", {
-		Name = "Inner", Size = UDim2.fromOffset(L.W, L.H), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Name = "Inner", ZIndex = 1, Size = UDim2.fromOffset(L.W, L.H), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
 		BackgroundTransparency = 1, Parent = Main,
 	})
 
 	----------------------------------------------------------------
 	-- WINTER FX
 	----------------------------------------------------------------
-	local snowOn, decoOn = true, true
+	local snowOn, decoOn, bgOn = true, true, true
+	local BgHasImage = CFG.WinterBackground ~= nil and CFG.WinterBackground ~= ""
+	local BgImage = new("ImageLabel", {
+		Name = "WinterBg", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ImageTransparency = 1, Image = "",
+		ScaleType = Enum.ScaleType.Crop, ZIndex = 0, Visible = false, BorderSizePixel = 0, Parent = Main,
+	}, {round(L.R_WIN)})
+	local BgShade = new("Frame", {
+		Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(5, 12, 26), BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 0, Visible = false, Parent = Main,
+	}, {round(L.R_WIN), new("UIGradient", {Rotation = 90, Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.62), NumberSequenceKeypoint.new(0.45, 0.34), NumberSequenceKeypoint.new(1, 0.12),
+	})})})
+	if BgHasImage then
+		resolveImage(CFG.WinterBackground, function(u) BgImage.Image = u; tween(BgImage, 0.5, {ImageTransparency = 0.08}) end)
+	end
+	-- ธีมขาวดำ: แสงนวลไล่จากมุมบนซ้าย
+	local SheenLayer = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0, Visible = true, Parent = Inner})
+	for i = 1, 6 do
+		local d = 420 * (1 - (i - 1) * 0.14)
+		new("Frame", {
+			Size = UDim2.fromOffset(d, d), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(70, -10),
+			BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.982, BorderSizePixel = 0, ZIndex = 0, Parent = SheenLayer,
+		}, {round("full")})
+	end
+	new("Frame", {Size = UDim2.new(1, -80, 0, 1), Position = UDim2.fromOffset(40, L.TOP), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 1, Parent = SheenLayer},
+		{new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.7), NumberSequenceKeypoint.new(1, 1)})})})
 	local AuroraLayer = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0, Visible = false, Parent = Inner})
 	local SnowLayer = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0, Visible = false, Parent = Inner})
 	local FrostLayer = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 60, Visible = false, Parent = Inner})
@@ -367,8 +456,8 @@ function Library.CreateWindow(a, b)
 	new("Frame", {Size = UDim2.new(1, -60, 0, 1), Position = UDim2.fromOffset(30, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = FrostLayer},
 		{new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.35), NumberSequenceKeypoint.new(1, 1)})})})
 	local flakes = {}
-	for i = 1, 18 do
-		local near = i > 14
+	for i = 1, 30 do
+		local near = i > 23
 		local sz = near and 4 or math.random(2, 3)
 		local f = new("Frame", {
 			Size = UDim2.fromOffset(sz, sz), BackgroundColor3 = Color3.new(1, 1, 1),
@@ -381,6 +470,9 @@ function Library.CreateWindow(a, b)
 		SnowLayer.Visible = snowOn and w
 		AuroraLayer.Visible = decoOn and w
 		FrostLayer.Visible = decoOn and w
+		SheenLayer.Visible = decoOn and ThemeName == "Zenith"
+		BgImage.Visible = bgOn and w and BgHasImage
+		BgShade.Visible = BgImage.Visible
 	end
 	bind(RunService.Heartbeat, function(dt)
 		if not SnowLayer.Visible or not Root.Visible then return end
@@ -831,13 +923,13 @@ function Library.CreateWindow(a, b)
 				task.spawn(function()
 					RunService.Heartbeat:Wait()
 					if my ~= token then return end
-					local h = body.AbsoluteSize.Y / Scale.Scale
+					local h = body.AbsoluteSize.Y / uiS()
 					tweenE(clip, 0.28, {Size = UDim2.new(1, 0, 0, h)}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 					task.wait(0.3)
 					if my == token then clip.AutomaticSize = Enum.AutomaticSize.Y; clip.Size = UDim2.new(1, 0, 0, 0) end
 				end)
 			else
-				local h = clip.AbsoluteSize.Y / Scale.Scale
+				local h = clip.AbsoluteSize.Y / uiS()
 				clip.AutomaticSize = Enum.AutomaticSize.None
 				clip.Size = UDim2.new(1, 0, 0, h)
 				tweenE(clip, 0.24, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
@@ -971,6 +1063,7 @@ function Library.CreateWindow(a, b)
 			local knob = new("Frame", {Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = tr}, {round("full")})
 			local function apply(instant)
 				set(tr, {BackgroundColor3 = state and C.accent or C.off}, instant)
+				set(knob, {BackgroundColor3 = state and (C.knobOn or Color3.new(1, 1, 1)) or Color3.new(1, 1, 1)}, instant)
 				if instant then knob.Position = UDim2.new(0, state and 16 or 2, 0.5, 0)
 				else tweenE(knob, 0.22, {Position = UDim2.new(0, state and 16 or 2, 0.5, 0)}, Enum.EasingStyle.Back) end
 			end
@@ -1000,8 +1093,8 @@ function Library.CreateWindow(a, b)
 				Text = "", ClearTextOnFocus = false, FontFace = mono(W_.Medium), TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right, BorderSizePixel = 0, Parent = row,
 			})
 			local tr = new("Frame", {Size = UDim2.new(1, -4, 0, 4), Position = UDim2.fromOffset(2, ROW + 6), Bg = "off", BorderSizePixel = 0, Parent = row}, {round("full")})
-			local fill = new("Frame", {Size = UDim2.fromScale(0, 1), Bg = "accent", BorderSizePixel = 0, Parent = tr}, {round("full")})
-			local knob = new("Frame", {Size = UDim2.fromOffset(11, 11), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 2, Parent = tr}, {round("full")})
+			local fill = new("Frame", {Size = UDim2.fromScale(0, 1), Bg = "accent", BorderSizePixel = 0, Parent = tr}, {round("full"), new("UIGradient", {Color = ColorSequence.new(rgb(96, 96, 100), rgb(255, 255, 255))})})
+			local knob = new("Frame", {Size = UDim2.fromOffset(11, 11), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 2, Parent = tr}, {round("full"), stroke(rgb(12, 12, 14), 2)})
 			local hit = new("TextButton", {Size = UDim2.new(1, 0, 0, 24), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), BackgroundTransparency = 1, Text = "", ZIndex = 3, Parent = tr})
 			local function render()
 				local pct = (val - min) / (max - min)
@@ -1027,9 +1120,9 @@ function Library.CreateWindow(a, b)
 			end)
 			local dragging = false
 			local function fromX(x) setVal(min + math.clamp((x - tr.AbsolutePosition.X) / tr.AbsoluteSize.X, 0, 1) * (max - min)) end
-			hit.InputBegan:Connect(function(i) if isPress(i) then dragging = true; fromX(i.Position.X); tween(knob, 0.1, {Size = UDim2.fromOffset(14, 14)}) end end)
+			hit.InputBegan:Connect(function(i) if isPress(i) then dragging = true; lockScroll(true); fromX(i.Position.X); tween(knob, 0.1, {Size = UDim2.fromOffset(14, 14)}) end end)
 			bind(UIS.InputChanged, function(i) if dragging and isMove(i) then fromX(i.Position.X) end end)
-			bind(UIS.InputEnded, function(i) if isPress(i) and dragging then dragging = false; tween(knob, 0.12, {Size = UDim2.fromOffset(11, 11)}) end end)
+			bind(UIS.InputEnded, function(i) if isPress(i) and dragging then dragging = false; lockScroll(false); tween(knob, 0.12, {Size = UDim2.fromOffset(11, 11)}) end end)
 			regFlag(o, obj, function() return obj.Get() end, function(v)
 				if type(v) ~= "number" then return end
 				obj.Set(v)
@@ -1246,10 +1339,10 @@ function Library.CreateWindow(a, b)
 				end
 				upd(true)
 			end
-			svHit.InputBegan:Connect(function(i) if isPress(i) then mode = "sv"; pick(i.Position.X, i.Position.Y) end end)
-			hueHit.InputBegan:Connect(function(i) if isPress(i) then mode = "hue"; pick(i.Position.X, i.Position.Y) end end)
+			svHit.InputBegan:Connect(function(i) if isPress(i) then mode = "sv"; lockScroll(true); pick(i.Position.X, i.Position.Y) end end)
+			hueHit.InputBegan:Connect(function(i) if isPress(i) then mode = "hue"; lockScroll(true); pick(i.Position.X, i.Position.Y) end end)
 			bind(UIS.InputChanged, function(i) if mode and isMove(i) then pick(i.Position.X, i.Position.Y) end end)
-			bind(UIS.InputEnded, function(i) if isPress(i) then mode = nil end end)
+			bind(UIS.InputEnded, function(i) if isPress(i) then mode = nil; lockScroll(false) end end)
 			local open = false
 			head.MouseButton1Click:Connect(function() open = not open; setPanel(open) end)
 			local obj = {Instance = frame}
@@ -1614,71 +1707,67 @@ function Library.CreateWindow(a, b)
 	----------------------------------------------------------------
 	local Tabs, Pages, TabOrder, Current = {}, {}, {}, nil
 
-	local function syncRow(row)
-		local h = 0
-		for _, key in ipairs({"L", "R"}) do
-			local s = row[key]
-			if s and s.card.Visible then h = math.max(h, s.inner.AbsoluteSize.Y / Scale.Scale) end
-		end
-		row.frame.Size = UDim2.new(1, 0, 0, h)
-		-- การ์ดที่พับอยู่ให้หดเท่าหัวการ์ด (ไม่ยืดตามการ์ดข้างๆ)
-		for _, key in ipairs({"L", "R"}) do
-			local s = row[key]
-			if s then
-				if s.collapsed and s.card.Visible then
-					s.card.Size = UDim2.new(0.5, -L.GAP / 2, 0, s.inner.AbsoluteSize.Y / Scale.Scale)
-				else
-					s.card.Size = UDim2.new(0.5, -L.GAP / 2, 1, 0)
-				end
-			end
-		end
-	end
-
 	local function makePage(name, iconName)
 		local holder = new("CanvasGroup", {Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = Content})
 		local scroller = new("ScrollingFrame", {
 			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
 			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3,
-			ScrollBarImageColor3 = Color3.fromRGB(80, 92, 110), ScrollingDirection = Enum.ScrollingDirection.Y,
+			ScrollBarImageColor3 = Color3.fromRGB(110, 110, 118), ScrollingDirection = Enum.ScrollingDirection.Y,
 			ElasticBehavior = Enum.ElasticBehavior.Never, Parent = holder,
 		}, {
 			new("UIPadding", {PaddingLeft = UDim.new(0, L.PAD), PaddingRight = UDim.new(0, L.PAD), PaddingTop = UDim.new(0, 14), PaddingBottom = UDim.new(0, 18)}),
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, L.GAP), SortOrder = Enum.SortOrder.LayoutOrder}),
 		})
+		table.insert(ScrollerList, scroller)
 		local empty = new("Frame", {LayoutOrder = 999, Size = UDim2.new(1, 0, 0, 190), BackgroundTransparency = 1, Parent = scroller})
-		icon(empty, iconName, 30, rgb(80, 92, 110), UDim2.new(0.5, -15, 0, 50))
+		icon(empty, iconName, 30, rgb(96, 96, 104), UDim2.new(0.5, -15, 0, 50))
 		T{p = empty, t = name, f = sans(W_.SemiBold), s = 16, c = "sub", pos = UDim2.fromOffset(0, 92), sz = UDim2.new(1, 0, 0, 24), xa = Enum.TextXAlignment.Center}
 		T{p = empty, t = "Empty", f = sans(W_.Medium), s = 12, c = "mute", pos = UDim2.fromOffset(0, 116), sz = UDim2.new(1, 0, 0, 20), xa = Enum.TextXAlignment.Center}
 		local function onAdd() empty.Visible = false end
 
+		-- Wrap (กินที่ตามขนาดจริง) > Host (UIScale = ขนาดฟังก์ชัน) > คอลัมน์ซ้าย/ขวา แยกอิสระ ไม่บังคับความสูงเท่ากัน
+		local Wrap = new("Frame", {Name = "Wrap", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, Parent = scroller})
+		local hostScale = new("UIScale", {Scale = CSV.v})
+		local Host = new("Frame", {
+			Name = "Host", Size = UDim2.new(1 / CSV.v, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = Wrap,
+		}, {
+			hostScale,
+			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, L.GAP), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Top}),
+		})
+		local function syncWrap() Wrap.Size = UDim2.new(1, 0, 0, math.ceil(Host.AbsoluteSize.Y / Scale.Scale)) end
+		Host:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncWrap)
+		table.insert(contentHosts, function(v)
+			hostScale.Scale = v
+			Host.Size = UDim2.new(1 / v, 0, 0, 0)
+			task.defer(syncWrap)
+		end)
+		task.defer(syncWrap)
+
+		local cols = {}
+		for idx, which in ipairs({"L", "R"}) do
+			cols[which] = new("Frame", {
+				Name = which == "L" and "Left" or "Right", LayoutOrder = idx, Size = UDim2.new(0.5, -L.GAP / 2, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = Host,
+			}, {new("UIListLayout", {Padding = UDim.new(0, L.GAP), SortOrder = Enum.SortOrder.LayoutOrder})})
+		end
+
 		local scope = {items = {}, groups = {}}
-		local page = {Name = name, Holder = holder, Frame = scroller, Scope = scope, Rows = {}}
-		local function makeSlot(k, which, fixedH)
-			local row = page.Rows[k]
-			if not row then
-				row = {frame = new("Frame", {Name = "Row" .. k, LayoutOrder = k, Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, Parent = scroller})}
-				page.Rows[k] = row
-			end
-			local left = which == "L"
+		local page = {Name = name, Holder = holder, Frame = scroller, Scope = scope, Rows = {}, Sync = syncWrap}
+		local function makeSlot(which, count, fixedH)
 			local st = stroke("cardLine", 1)
 			local card = new("Frame", {
-				Size = UDim2.new(0.5, -L.GAP / 2, 1, 0), Position = UDim2.new(left and 0 or 0.5, left and 0 or L.GAP / 2, 0, 0),
-				Bg = "card", Tr = "cardT", BorderSizePixel = 0, Parent = row.frame,
+				LayoutOrder = count, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+				Bg = "card", Tr = "cardT", BorderSizePixel = 0, Parent = cols[which],
 			}, {round(L.R_CARD), st})
 			local inner = new("Frame", {
 				Size = UDim2.new(1, 0, 0, fixedH or 0), AutomaticSize = fixedH and Enum.AutomaticSize.None or Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = card,
 			}, fixedH and {} or {new("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder})})
-			local slot = {card = card, inner = inner, collapsed = false}
-			slot.sync = function() syncRow(row) end
-			row[which] = slot
-			inner:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() syncRow(row) end)
-			card:GetPropertyChangedSignal("Visible"):Connect(function() syncRow(row) end)
-			task.defer(function() syncRow(row) end)
+			local slot = {card = card, inner = inner, collapsed = false, sync = function() end}
 			return card, inner, st, slot
 		end
 		local function sideFactory(which)
 			local count = 0
-			return function(fixedH) count += 1; return makeSlot(count, which, fixedH) end
+			return function(fixedH) count += 1; return makeSlot(which, count, fixedH) end
 		end
 		page.Left = Container(nil, onAdd, scope, sideFactory("L"))
 		page.Right = Container(nil, onAdd, scope, sideFactory("R"))
@@ -1702,7 +1791,6 @@ function Library.CreateWindow(a, b)
 			g.frame.Visible = (not searching) or titleHit or any
 			g.refresh()
 		end
-		task.defer(function() for _, row in pairs(page.Rows) do syncRow(row) end end)
 	end
 
 	local function paintTabs(instant)
@@ -1739,6 +1827,7 @@ function Library.CreateWindow(a, b)
 		if Current == name or not Tabs[name] then return end
 		local prev = Current
 		Current = name
+		if uiLive then State.tab = name; saveState() end
 		closeModal(true)
 		if prev and Pages[prev] then filterPage(Pages[prev], "") end
 		for n in pairs(Tabs) do Pages[n].Holder.Visible = (n == name) end
@@ -1964,21 +2053,98 @@ function Library.CreateWindow(a, b)
 		if Root.Visible then task.spawn(foldClose, false) else task.spawn(foldOpen) end
 	end)
 
+	-- ตำแหน่งหน้าต่าง: จำค่าไว้ และกันหน้าต่างหลุดออกนอกจอ
+	local function clampOffset(ox, oy)
+		local cam = workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+		local sc = Scale.Scale
+		local hw, hh = L.W * sc / 2, L.H * sc / 2
+		local cx = math.clamp(vp.X / 2 + ox, 90 - hw, vp.X - 90 + hw)
+		local cy = math.clamp(vp.Y / 2 + oy, hh, math.max(vp.Y - L.TOP * sc + hh, hh))
+		return cx - vp.X / 2, cy - vp.Y / 2
+	end
+	local function placeRoot(ox, oy)
+		ox, oy = clampOffset(ox, oy)
+		Root.Position = UDim2.new(0.5, ox, 0.5, oy)
+	end
+	if type(State.pos) == "table" then placeRoot(tonumber(State.pos[1]) or 0, tonumber(State.pos[2]) or 0) end
+	if workspace.CurrentCamera then
+		bind(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), function()
+			task.defer(function() placeRoot(Root.Position.X.Offset, Root.Position.Y.Offset) end)
+		end)
+	end
+
+	-- ปุ่มลอย (ลากย้ายได้) กดเปิด/ปิดหน้าต่าง: จำเป็นบนมือถือที่ไม่มีคีย์บอร์ด
+	local floatOn = CFG.FloatButton
+	if floatOn == nil then floatOn = TOUCH end
+	if State.float ~= nil then floatOn = State.float == true end
+	local FloatBtn
+	local function buildFloat()
+		if FloatBtn then return end
+		local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+		local fp = State.floatPos
+		FloatBtn = new("TextButton", {
+			Name = "FloatButton", Size = UDim2.fromOffset(42, 42),
+			Position = type(fp) == "table" and UDim2.fromOffset(tonumber(fp[1]) or 10, tonumber(fp[2]) or 200) or UDim2.fromOffset(10, math.floor(vp.Y * 0.42)),
+			Bg = "card", BackgroundTransparency = 0.06, Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 300, Visible = false, Parent = Gui,
+		}, {round("full"), stroke("btnHoverLine", 1.5)})
+		if CFG.Logo ~= "" then
+			new("ImageLabel", {Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, Image = CFG.Logo, ScaleType = Enum.ScaleType.Crop, Parent = FloatBtn}, {round("full")})
+		else
+			T{p = FloatBtn, t = string.sub(CFG.Title, 1, 1), f = mono(W_.Bold), s = 17, xa = Enum.TextXAlignment.Center}
+		end
+		local down, moved, sp, sPos
+		FloatBtn.InputBegan:Connect(function(i)
+			if isPress(i) then down, moved, sp, sPos = true, false, i.Position, FloatBtn.Position end
+		end)
+		bind(UIS.InputChanged, function(i)
+			if not (down and isMove(i)) then return end
+			local d = i.Position - sp
+			if d.Magnitude > 8 then moved = true end
+			if moved then
+				local v = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+				FloatBtn.Position = UDim2.fromOffset(math.clamp(sPos.X.Offset + d.X, 0, v.X - 42), math.clamp(sPos.Y.Offset + d.Y, 0, v.Y - 42))
+			end
+		end)
+		bind(UIS.InputEnded, function(i)
+			if not (down and isPress(i)) then return end
+			down = false
+			if moved then
+				State.floatPos = {FloatBtn.Position.X.Offset, FloatBtn.Position.Y.Offset}
+				saveState()
+			elseif Root.Visible then task.spawn(foldClose, false)
+			else task.spawn(foldOpen) end
+		end)
+	end
+	local function setFloat(v)
+		floatOn = v and true or false
+		State.float = floatOn
+		saveState()
+		if floatOn and uiLive then buildFloat() end
+		if FloatBtn then FloatBtn.Visible = floatOn and uiLive end
+	end
+
 	do
 		local dragging, start, startPos
 		bind(Top.InputBegan, function(i)
 			if not isPress(i) then return end
 			if SearchBox.Visible then
-				local p, s = SearchBox.AbsolutePosition, SearchBox.AbsoluteSize
-				if i.Position.X >= p.X and i.Position.X <= p.X + s.X and i.Position.Y >= p.Y and i.Position.Y <= p.Y + s.Y then return end
+				local p, sz = SearchBox.AbsolutePosition, SearchBox.AbsoluteSize
+				if i.Position.X >= p.X and i.Position.X <= p.X + sz.X and i.Position.Y >= p.Y and i.Position.Y <= p.Y + sz.Y then return end
 			end
 			dragging, start, startPos = true, i.Position, Root.Position
 		end)
-		bind(UIS.InputEnded, function(i) if isPress(i) then dragging = false end end)
+		bind(UIS.InputEnded, function(i)
+			if isPress(i) and dragging then
+				dragging = false
+				State.pos = {Root.Position.X.Offset, Root.Position.Y.Offset}
+				saveState()
+			end
+		end)
 		bind(UIS.InputChanged, function(i)
 			if dragging and isMove(i) then
 				local d = i.Position - start
-				Root.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+				placeRoot(startPos.X.Offset + d.X, startPos.Y.Offset + d.Y)
 			end
 		end)
 	end
@@ -1998,6 +2164,9 @@ function Library.CreateWindow(a, b)
 	function Window:SetTheme(name) setTheme(name) end
 	function Window:SetGlass(g) setGlass(g) end
 	function Window:SetScale(s) CFG.AutoScale = false; Scale.Scale = s end
+	function Window:SetContentScale(v) setContentScale(v) end
+	function Window:GetContentScale() return CSV.v end
+	function Window:SetFloatButton(v) setFloat(v) end
 	function Window:Notify(o) notify(o or {}) end
 	function Window:SetStat(key, text) setStat(key, text) end
 	function Window:Show() task.spawn(foldOpen) end
@@ -2029,6 +2198,17 @@ function Library.CreateWindow(a, b)
 			{Key = "Ping", Caption = "Ping", Value = "--", Green = true, Dot = true, Auto = "ping"},
 		}
 		local n = #stats
+		if CFG.Cover ~= nil and CFG.Cover ~= "" and opts.Banner ~= false then
+			local ban = new("Frame", {LayoutOrder = -1, Size = UDim2.new(1, 0, 0, 92), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ClipsDescendants = true, Parent = Home.Frame},
+				{round(L.R_CARD), stroke("cardLine", 1)})
+			local bgg = new("UIGradient", {Rotation = 20, Parent = ban})
+			themed(function() bgg.Color = ColorSequence.new(C.coverA, C.coverB) end)
+			local bimg = new("ImageLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop, ImageTransparency = 1, Image = "", Parent = ban})
+			resolveImage(CFG.Cover, function(u) bimg.Image = u; tween(bimg, 0.4, {ImageTransparency = 0}) end)
+			new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, Parent = ban},
+				{new("UIGradient", {Rotation = 90, Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(1, 0.1)})})})
+			T{p = ban, t = CFG.Brand, f = sans(W_.Bold), s = 20, c = Color3.new(1, 1, 1), pos = UDim2.fromOffset(16, 52), sz = UDim2.new(1, -32, 0, 28)}
+		end
 		local row = new("Frame", {LayoutOrder = 0, Size = UDim2.new(1, 0, 0, 76), BackgroundTransparency = 1, Parent = Home.Frame},
 			{new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, L.GAP)})})
 		for _, s in ipairs(stats) do
@@ -2116,67 +2296,242 @@ function Library.CreateWindow(a, b)
 		return Home
 	end
 
-	-- หน้า Settings สำเร็จรูป: ธีม / ความโปร่ง / หิมะ / ขนาด / ปุ่มเปิดปิด
+	-- หน้า Settings สำเร็จรูป: ธีม / ความโปร่ง / ขนาด / ปุ่มลอย / Config / เครื่องมือช่วย
 	function Window:AddSettings(opts)
 		opts = opts or {}
 		local name = opts.Name or CFG.SettingsTab
 		CFG.SettingsTab = name
 		local st = addTab(name, opts.Icon or "settings")
+
+		-- ซ้าย: หน้าตา + Config
 		local ap = st.Left:Group("Appearance", "palette")
 		ap:ThemePicker()
 		ap:Slider{Name = "Transparency", Help = "ความโปร่งของพื้นหลัง การ์ด และปุ่ม", Min = 0, Max = 80, Step = 5, Default = math.floor(Glass * 100 + 0.5), Suffix = "%",
 			Callback = function(v) setGlass(v / 100) end}
 		ap:Toggle{Name = "Snowfall", Help = "หิมะตกช้าๆ (เฉพาะธีม Winter)", Default = true, Callback = function(v) snowOn = v; fxUpdate() end}
-		ap:Toggle{Name = "Frost effects", Help = "แสงออโรร่าและขอบกระจก (เฉพาะธีม Winter)", Default = true, Callback = function(v) decoOn = v; fxUpdate() end}
+		ap:Toggle{Name = "Winter background", Help = "ภาพพื้นหลังของธีม Winter", Default = true, Callback = function(v) bgOn = v; fxUpdate() end}
+		ap:Toggle{Name = "Frost effects", Help = "แสงออโรร่า/ขอบกระจก (Winter) และแสงนวลขาวดำ (Zenith)", Default = true, Callback = function(v) decoOn = v; fxUpdate() end}
 		ap:Toggle{Name = "Window glow", Default = true, Callback = function(v) glowOn = v; ringsVisible(true) end}
 
+		local cf = st.Left:Group("Config", "book-open")
+		cf:Toggle{Name = "Auto-save settings", Help = "บันทึกค่าตั้งทุก 10 วินาที (ไฟล์ autosave)", Default = State.autosave ~= false,
+			Callback = function(v) State.autosave = v; saveState() end}
+		cf:Toggle{Name = "Auto-load on start", Help = "โหลดค่าที่บันทึกไว้ให้อัตโนมัติเมื่อเปิดสคริปต์ (ฟังก์ชันที่เปิดไว้จะทำงานทันที)", Default = State.autoload ~= false,
+			Callback = function(v) State.autoload = v; saveState() end}
+		cf:ConfigManager{}
+
+		-- ขวา: หน้าต่าง + เครื่องมือช่วย
 		local win = st.Right:Group("Window", "sliders-horizontal")
-		win:Slider{Name = "UI Scale", Min = 0.6, Max = 1.5, Step = 0.05, Default = math.floor(Scale.Scale * 20 + 0.5) / 20,
-			Callback = function(v) CFG.AutoScale = false; Scale.Scale = v end}
+		win:Slider{Name = "Window size", Help = "ขยาย/ย่อทั้งหน้าต่าง", Min = 0.6, Max = 1.5, Step = 0.05, Default = math.floor(Scale.Scale * 20 + 0.5) / 20,
+			Callback = function(v) CFG.AutoScale = false; Scale.Scale = v; placeRoot(Root.Position.X.Offset, Root.Position.Y.Offset) end}
+		local csInfo = win:InfoRow{Name = "Content size", Value = math.floor(CSV.v * 100 + 0.5) .. "%"}
+		win:Label("ปรับเฉพาะข้างในฟังก์ชัน (ตัวอักษร ปุ่ม สไลเดอร์) กรอบหน้าต่างไม่ขยายตาม")
+		local function showCS() csInfo.Set(math.floor(CSV.v * 100 + 0.5) .. "%") end
+		win:ButtonRow{
+			{Name = "เล็กลง", Icon = "chevron-down", Callback = function() setContentScale(CSV.v - 0.1); showCS() end},
+			{Name = "ปกติ", Icon = "rotate-ccw", Callback = function() setContentScale(1); showCS() end},
+			{Name = "ใหญ่ขึ้น", Icon = "chevron-up", Callback = function() setContentScale(CSV.v + 0.1); showCS() end},
+		}
+		win:Toggle{Name = "Floating button", Help = "ปุ่มวงกลมลอย ลากย้ายได้ กดเพื่อเปิด/ปิดหน้าต่าง", Default = floatOn, Callback = function(v) setFloat(v) end}
 		win:Keybind{Name = "Toggle key", Help = "ปุ่มซ่อน/แสดงหน้าต่าง", Default = CFG.ToggleKey, OnChange = function(k) if k then CFG.ToggleKey = k end end}
 		win:ButtonRow{
-			{Name = "Reset position", Icon = "rotate-ccw", Callback = function() Root.Position = UDim2.fromScale(0.5, 0.5) end},
+			{Name = "Reset position", Icon = "rotate-ccw", Callback = function() Root.Position = UDim2.fromScale(0.5, 0.5); State.pos = nil; saveState() end},
 			{Name = "Unload", Icon = "power", Style = "danger", Callback = function() Gui:Destroy() end},
 		}
+
+		local LP = Players.LocalPlayer
+		local afkConn, rejoinConn, fpsSaved
+		local function rejoin()
+			pcall(function()
+				local TS = game:GetService("TeleportService")
+				if #Players:GetPlayers() <= 1 then
+					LP:Kick("\nRejoining...")
+					task.wait()
+					TS:Teleport(game.PlaceId, LP)
+				else
+					TS:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP)
+				end
+			end)
+		end
+		local function setAntiAfk(v)
+			if afkConn then afkConn:Disconnect(); afkConn = nil end
+			if v then
+				afkConn = LP.Idled:Connect(function()
+					pcall(function()
+						local vu = game:GetService("VirtualUser")
+						vu:CaptureController()
+						vu:ClickButton2(Vector2.new())
+					end)
+				end)
+				table.insert(conns, afkConn)
+			end
+		end
+		local function setAutoRejoin(v)
+			if rejoinConn then rejoinConn:Disconnect(); rejoinConn = nil end
+			if v then
+				local ok = pcall(function()
+					local overlay = game:GetService("CoreGui").RobloxPromptGui.promptOverlay
+					rejoinConn = overlay.ChildAdded:Connect(function(c)
+						if c.Name == "ErrorPrompt" then task.wait(2); rejoin() end
+					end)
+					table.insert(conns, rejoinConn)
+				end)
+				if not ok then notify{Title = "Auto-rejoin", Content = "Executor นี้เข้าถึง CoreGui ไม่ได้ ใช้ฟีเจอร์นี้ไม่ได้", Type = "warning"} end
+			end
+		end
+		local function setBoost(v)
+			pcall(function()
+				local Lighting = game:GetService("Lighting")
+				if v then
+					fpsSaved = fpsSaved or {shadows = Lighting.GlobalShadows, q = settings().Rendering.QualityLevel}
+					Lighting.GlobalShadows = false
+					settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+				elseif fpsSaved then
+					Lighting.GlobalShadows = fpsSaved.shadows
+					settings().Rendering.QualityLevel = fpsSaved.q
+				end
+			end)
+		end
+		local function hop()
+			notify{Title = "Server hop", Content = "กำลังหาเซิร์ฟเวอร์ใหม่...", Duration = 2}
+			task.spawn(function()
+				local ok, data = pcall(function()
+					return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
+				end)
+				if ok and type(data) == "table" and type(data.data) == "table" then
+					for _, sv in ipairs(data.data) do
+						if sv.id ~= game.JobId and sv.playing and sv.maxPlayers and sv.playing < sv.maxPlayers - 1 then
+							pcall(function() game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, sv.id, LP) end)
+							return
+						end
+					end
+				end
+				notify{Title = "Server hop", Content = "หาเซิร์ฟเวอร์ที่ว่างไม่เจอ ลองใหม่อีกครั้ง", Type = "warning"}
+			end)
+		end
+		local ut = st.Right:Group("Utilities", "zap")
+		ut:Toggle{Name = "Anti-AFK", Description = "กันโดนเตะเพราะไม่ขยับ", Default = true, Callback = setAntiAfk}
+		ut:Toggle{Name = "Auto-rejoin", Description = "เข้าเกมใหม่เองเมื่อหลุด/โดนเตะ", Default = false, Callback = setAutoRejoin}
+		ut:Toggle{Name = "FPS boost", Description = "ปิดเงา ลดคุณภาพกราฟิก", Default = false, Callback = setBoost}
+		ut:ButtonRow{
+			{Name = "Rejoin", Icon = "refresh-cw", Callback = rejoin},
+			{Name = "Server hop", Icon = "play", Callback = hop},
+		}
+		ut:ButtonRow{
+			{Name = "Copy JobId", Callback = function() notify{Title = "Copy", Content = copyText(tostring(game.JobId)) and "คัดลอก JobId แล้ว" or "Executor ไม่รองรับการคัดลอก", Duration = 2} end},
+			{Name = "Copy PlaceId", Callback = function() notify{Title = "Copy", Content = copyText(tostring(game.PlaceId)) and "คัดลอก PlaceId แล้ว" or "Executor ไม่รองรับการคัดลอก", Duration = 2} end},
+		}
+		setAntiAfk(true)
 		return st
 	end
 
 	-- หน้าโหลดตอนเริ่มสคริปต์
 	local function buildLoader()
+		local back = new("TextButton", {
+			Name = "LoaderBack", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1,
+			Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 480, Parent = Gui,
+		})
+		local blur
+		pcall(function()
+			blur = Instance.new("BlurEffect")
+			blur.Name = "ZenithUIBlur"; blur.Size = 0
+			blur.Parent = game:GetService("Lighting")
+		end)
+		Gui.Destroying:Connect(function() if blur then pcall(function() blur:Destroy() end) end end)
+		tween(back, 0.35, {BackgroundTransparency = 0.45})
+		if blur then tween(blur, 0.4, {Size = 14}) end
+
+		local PW, PH = 360, 232
 		local panel = new("CanvasGroup", {
-			Size = UDim2.fromOffset(300, 112), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(PW, PH), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
 			Bg = "card", BorderSizePixel = 0, GroupTransparency = 1, ZIndex = 500, Parent = Gui,
-		}, {round(16), stroke("btnHoverLine", 1.2)})
+		}, {round(18), stroke("btnHoverLine", 1.2)})
 		local us = mirrorScale(panel)
 		local base = us.Scale
 		us.Scale = base * 0.94
+
+		-- ปกค่าย
+		local cover = new("Frame", {Size = UDim2.new(1, 0, 0, 110), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ClipsDescendants = true, Parent = panel})
+		local cg = new("UIGradient", {Rotation = 35, Parent = cover})
+		themed(function() cg.Color = ColorSequence.new(C.coverA, C.coverB) end)
+		local coverImg = new("ImageLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop, ImageTransparency = 1, Image = "", Parent = cover})
+		if CFG.Cover ~= nil and CFG.Cover ~= "" then
+			resolveImage(CFG.Cover, function(u) coverImg.Image = u; tween(coverImg, 0.5, {ImageTransparency = 0}) end)
+		end
+		new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, Parent = cover},
+			{new("UIGradient", {Rotation = 90, Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.82), NumberSequenceKeypoint.new(0.55, 0.5), NumberSequenceKeypoint.new(1, 0.04),
+			})})})
+
 		local box = new("ImageLabel", {
-			Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(18, 16), Bg = "tabOn", Image = CFG.Logo,
+			Size = UDim2.fromOffset(46, 46), Position = UDim2.fromOffset(18, 86), Bg = "tabOn", Image = CFG.Logo,
 			ScaleType = Enum.ScaleType.Crop, BorderSizePixel = 0, Parent = panel,
-		}, {round(10), stroke("btnLine", 1)})
+		}, {round(12), stroke("btnHoverLine", 1.5)})
 		if CFG.Logo == "" then
 			local lg = new("UIGradient", {Rotation = 45, Parent = box})
 			themed(function() lg.Color = ColorSequence.new(C.logoA, C.logoB) end)
-			T{p = box, t = string.sub(CFG.Title, 1, 1), f = mono(W_.Bold), s = 18, xa = Enum.TextXAlignment.Center}
+			T{p = box, t = string.sub(CFG.Title, 1, 1), f = mono(W_.Bold), s = 19, xa = Enum.TextXAlignment.Center}
 		end
-		T{p = panel, t = CFG.Brand, f = sans(W_.SemiBold), s = 15, pos = UDim2.fromOffset(70, 14), sz = UDim2.fromOffset(212, 24)}
-		local status = T{p = panel, t = "Loading...", f = sans(W_.Medium), s = 11, c = "mute", pos = UDim2.fromOffset(70, 38), sz = UDim2.fromOffset(212, 18)}
-		local pct = T{p = panel, t = "0%", f = mono(W_.Medium), s = 10, c = "sub", xa = Enum.TextXAlignment.Right, pos = UDim2.fromOffset(182, 62), sz = UDim2.fromOffset(100, 14)}
-		local track = new("Frame", {Size = UDim2.fromOffset(264, 5), Position = UDim2.fromOffset(18, 86), Bg = "off", BorderSizePixel = 0, Parent = panel}, {round("full")})
-		local fill = new("Frame", {Size = UDim2.fromScale(0, 1), Bg = "accent", BorderSizePixel = 0, Parent = track}, {round("full")})
+		local brand = T{p = panel, t = CFG.Brand, f = sans(W_.Bold), s = 17, pos = UDim2.fromOffset(76, 94), sz = UDim2.fromOffset(266, 24)}
+		new("UIGradient", {Color = ColorSequence.new(rgb(255, 255, 255), rgb(150, 150, 158)), Rotation = 0, Parent = brand})
+		local status = T{p = panel, t = "Loading...", f = sans(W_.Medium), s = 11, c = "mute", pos = UDim2.fromOffset(76, 118), sz = UDim2.fromOffset(266, 16)}
+
+		local track = new("Frame", {Size = UDim2.fromOffset(PW - 36, 6), Position = UDim2.fromOffset(18, 158), Bg = "off", BorderSizePixel = 0, ClipsDescendants = true, Parent = panel}, {round("full")})
+		local fill = new("Frame", {Size = UDim2.fromScale(0, 1), Bg = "accent", BorderSizePixel = 0, Parent = track},
+			{round("full"), new("UIGradient", {Color = ColorSequence.new(rgb(104, 104, 110), rgb(255, 255, 255))})})
+		local shine = new("Frame", {Size = UDim2.new(0, 70, 1, 0), Position = UDim2.new(0, -80, 0, 0), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 2, Parent = track},
+			{new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1)})})})
+		local pct = T{p = panel, t = "0%", f = mono(W_.Medium), s = 11, c = "sub", xa = Enum.TextXAlignment.Right, pos = UDim2.fromOffset(PW - 18 - 60, 170), sz = UDim2.fromOffset(60, 16)}
+		local tips = CFG.LoadingTips or {
+			"ลากแถบด้านบนเพื่อย้ายหน้าต่าง",
+			"ปุ่มวงกลมสีเหลืองย่อหน้าต่างเป็นแถบเล็ก",
+			"ปรับขนาดข้างในฟังก์ชันได้ที่ Settings > Content size",
+			"กดไอคอนค้นหาด้านบนเพื่อหาฟังก์ชันได้เร็ว",
+		}
+		local tip = T{p = panel, t = tips[1], f = sans(W_.Regular), s = 10, c = "mute", pos = UDim2.fromOffset(18, 170), sz = UDim2.fromOffset(PW - 36 - 66, 16)}
+		tip.TextTruncate = Enum.TextTruncate.AtEnd
+		new("Frame", {Size = UDim2.new(1, -36, 0, 1), Position = UDim2.fromOffset(18, 196), Bg = "cardLine", BackgroundTransparency = 0.5, BorderSizePixel = 0, Parent = panel})
+		T{p = panel, t = "Zenith UI v" .. Library.Version, f = mono(W_.Medium), s = 9, c = "mute", pos = UDim2.fromOffset(18, 204), sz = UDim2.fromOffset(160, 16)}
+		T{p = panel, t = CFG.Title, f = mono(W_.Bold), s = 9, c = "mute", xa = Enum.TextXAlignment.Right, pos = UDim2.fromOffset(PW - 18 - 120, 204), sz = UDim2.fromOffset(120, 16)}
+
+		local alive = true
+		task.spawn(function()
+			while alive and panel.Parent do
+				shine.Position = UDim2.new(0, -80, 0, 0)
+				tweenE(shine, 1.1, {Position = UDim2.new(1, 10, 0, 0)}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+				task.wait(1.4)
+			end
+		end)
+		task.spawn(function()
+			local n = 1
+			while alive and panel.Parent do
+				task.wait(1.8)
+				if not alive then break end
+				n = n % #tips + 1
+				tip.Text = tips[n]
+			end
+		end)
+
 		tweenE(panel, 0.3, {GroupTransparency = 0}, Enum.EasingStyle.Quint)
 		tweenE(us, 0.35, {Scale = base}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		local obj = {}
 		function obj.set(p, text)
 			p = math.clamp(p or 0, 0, 1)
-			tweenE(fill, 0.25, {Size = UDim2.fromScale(p, 1)}, Enum.EasingStyle.Quint)
+			tweenE(fill, 0.3, {Size = UDim2.fromScale(p, 1)}, Enum.EasingStyle.Quint)
 			pct.Text = math.floor(p * 100 + 0.5) .. "%"
 			if text then status.Text = text end
 		end
 		function obj.hide()
+			alive = false
 			tween(panel, 0.3, {GroupTransparency = 1})
 			tween(us, 0.3, {Scale = base * 0.96})
-			task.delay(0.35, function() panel:Destroy() end)
+			tween(back, 0.35, {BackgroundTransparency = 1})
+			if blur then tween(blur, 0.35, {Size = 0}) end
+			task.delay(0.45, function()
+				pcall(function() panel:Destroy() end)
+				pcall(function() back:Destroy() end)
+				if blur then pcall(function() blur:Destroy() end) end
+			end)
 		end
 		return obj
 	end
@@ -2189,22 +2544,36 @@ function Library.CreateWindow(a, b)
 			if CFG.LoadingManual then
 				while not finishRequested and Gui.Parent do task.wait(0.05) end
 			else
-				local steps = CFG.LoadingSteps or {"Loading assets", "Building interface", "Almost ready"}
+				local steps = CFG.LoadingSteps or {"Loading assets", "Building interface", "Applying settings", "Almost ready"}
 				for idx, text in ipairs(steps) do
 					if not Gui.Parent then return end
-					loader.set((idx - 1) / #steps + 0.1, text)
+					loader.set(idx / (#steps + 1), text)
 					task.wait((CFG.LoadingTime or 1.6) / #steps)
 				end
 			end
 			if not Gui.Parent then return end
 			loader.set(1, "Ready")
-			task.wait(0.3)
+			task.wait(0.35)
 			loader.hide()
-			task.wait(0.25)
+			task.wait(0.3)
 			loader = nil
 		end
+		if not Gui.Parent then return end
 		ready = true
-		if Gui.Parent then foldOpen() end
+		uiLive = true
+		if State.autoload ~= false and fsOK and isfile(cfgPath("autosave")) then
+			if cfgLoad("autosave") then notify{Title = CFG.Brand, Content = "โหลดค่าตั้งที่บันทึกไว้แล้ว", Type = "success", Duration = 2.5} end
+		end
+		if savedTab and Tabs[savedTab] then select_(savedTab) end
+		for _, pg in pairs(Pages) do if pg.Sync then pg.Sync() end end
+		foldOpen()
+		if floatOn then buildFloat(); FloatBtn.Visible = true end
+		task.spawn(function()
+			while Gui.Parent do
+				task.wait(10)
+				if State.autosave ~= false and uiLive then pcall(cfgSave, "autosave") end
+			end
+		end)
 	end)
 
 	return Window
