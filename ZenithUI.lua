@@ -204,7 +204,7 @@ function Library.CreateWindow(a, b)
 		Theme = nil, SaveTheme = true,
 		SelectedFmt = "%d selected",              -- ภาษาไทย: "เลือกไว้ %d อย่าง"
 		ImageResolver = nil,                      -- function(name) -> "rbxassetid://..." | nil
-		ConfigFolder = nil,                       -- ค่าเริ่มต้น "ZenithUI/<Name>"
+		ConfigFolder = nil,                       -- ค่าเริ่มต้น "ZenithUI/&lt;Name&gt;"
 		SettingsTab = "Settings",
 		RowDividers = false,                      -- true = มีเส้นคั่นบางๆ ระหว่างแถวฟังก์ชัน (ค่าเริ่มต้นปิด)
 		Loading = true,                           -- หน้าโหลดตอนเริ่มสคริปต์
@@ -404,13 +404,8 @@ function Library.CreateWindow(a, b)
 		local wg = new("UIGradient", {Rotation = 90, Parent = Main})
 		themed(function() wg.Color = ColorSequence.new(C.winA, C.winB) end)
 	end
-	local Inner = new("Frame", {
-		Name = "Inner", ZIndex = 1, Size = UDim2.fromOffset(L.W, L.H), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		BackgroundTransparency = 1, Parent = Main,
-	})
-
 	----------------------------------------------------------------
-	-- WINTER FX
+	-- WINTER FX (สร้างพื้นหลังก่อน Inner และให้ ZIndex ต่ำกว่า Inner เสมอ)
 	----------------------------------------------------------------
 	local snowOn, decoOn, bgOn = true, true, true
 	local BgHasImage = CFG.WinterBackground ~= nil and CFG.WinterBackground ~= ""
@@ -423,6 +418,10 @@ function Library.CreateWindow(a, b)
 	}, {round(L.R_WIN), new("UIGradient", {Rotation = 90, Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.62), NumberSequenceKeypoint.new(0.45, 0.34), NumberSequenceKeypoint.new(1, 0.12),
 	})})})
+	local Inner = new("Frame", {
+		Name = "Inner", ZIndex = 2, Size = UDim2.fromOffset(L.W, L.H), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundTransparency = 1, Parent = Main,
+	})
 	if BgHasImage then
 		resolveImage(CFG.WinterBackground, function(u) BgImage.Image = u; tween(BgImage, 0.5, {ImageTransparency = 0.08}) end)
 	end
@@ -439,7 +438,7 @@ function Library.CreateWindow(a, b)
 		{new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.7), NumberSequenceKeypoint.new(1, 1)})})})
 	local AuroraLayer = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0, Visible = false, Parent = Inner})
 	local SnowLayer = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0, Visible = false, Parent = Inner})
-	local FrostLayer = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 60, Visible = false, Parent = Inner})
+	local FrostLayer = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1, Visible = false, Parent = Inner})
 	local function blob(cx, cy, r, col)
 		for i = 1, 5 do
 			local d = r * 2 * (1 - (i - 1) * 0.16)
@@ -487,7 +486,7 @@ function Library.CreateWindow(a, b)
 	----------------------------------------------------------------
 	-- TOP BAR
 	----------------------------------------------------------------
-	local Top = new("Frame", {Name = "Top", Size = UDim2.new(1, 0, 0, L.TOP), Bg = "top", Tr = "topT", BorderSizePixel = 0, Active = true, Parent = Inner}, {round(L.R_WIN)})
+	local Top = new("Frame", {Name = "Top", ZIndex = 5, Size = UDim2.new(1, 0, 0, L.TOP), Bg = "top", Tr = "topT", BorderSizePixel = 0, Active = true, Parent = Inner}, {round(L.R_WIN)})
 	local TopFill = new("Frame", {Size = UDim2.new(1, 0, 0, L.R_WIN + 4), Position = UDim2.new(0, 0, 1, -(L.R_WIN + 4)), Bg = "top", Tr = "topT", BorderSizePixel = 0, Parent = Top})
 	new("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), Bg = "topLine", BorderSizePixel = 0, ZIndex = 2, Parent = Top})
 
@@ -537,7 +536,7 @@ function Library.CreateWindow(a, b)
 	-- NAV (ไม่มีลูกศร: ลากด้วยเมาส์ / ปัดด้วยนิ้ว / หมุนล้อ)
 	----------------------------------------------------------------
 	local NavHolder = new("Frame", {
-		Size = UDim2.new(1, -L.PAD * 2, 0, 42), Position = UDim2.fromOffset(L.PAD, L.TOP + 7), BackgroundTransparency = 1, Parent = Inner,
+		ZIndex = 5, Size = UDim2.new(1, -L.PAD * 2, 0, 42), Position = UDim2.fromOffset(L.PAD, L.TOP + 7), BackgroundTransparency = 1, Parent = Inner,
 	})
 	local NavScroll = new("ScrollingFrame", {
 		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, CanvasSize = UDim2.new(),
@@ -577,10 +576,10 @@ function Library.CreateWindow(a, b)
 	----------------------------------------------------------------
 	local CONTENT_Y = L.TOP + L.NAV
 	local Content = new("Frame", {
-		Name = "Content", Size = UDim2.new(1, 0, 1, -(CONTENT_Y + L.FOOT)), Position = UDim2.fromOffset(0, CONTENT_Y),
+		Name = "Content", ZIndex = 5, Size = UDim2.new(1, 0, 1, -(CONTENT_Y + L.FOOT)), Position = UDim2.fromOffset(0, CONTENT_Y),
 		BackgroundTransparency = 1, ClipsDescendants = true, Parent = Inner,
 	})
-	local Foot = new("Frame", {Size = UDim2.new(1, 0, 0, L.FOOT), Position = UDim2.new(0, 0, 1, -L.FOOT), BackgroundTransparency = 1, Parent = Inner})
+	local Foot = new("Frame", {ZIndex = 5, Size = UDim2.new(1, 0, 0, L.FOOT), Position = UDim2.new(0, 0, 1, -L.FOOT), BackgroundTransparency = 1, Parent = Inner})
 	new("Frame", {Size = UDim2.new(1, 0, 0, 1), Bg = "footLine", BorderSizePixel = 0, Parent = Foot})
 	T{p = Foot, t = CFG.Title, f = mono(W_.Bold), s = 12, pos = UDim2.fromOffset(L.PAD, 0), sz = UDim2.fromOffset(120, L.FOOT)}
 	T{p = Foot, t = CFG.Brand, f = sans(W_.Medium), s = 11, c = "mute", xa = Enum.TextXAlignment.Right, pos = UDim2.new(1, -L.PAD, 0, 0), ap = Vector2.new(1, 0), sz = UDim2.fromOffset(240, L.FOOT)}
@@ -923,13 +922,19 @@ function Library.CreateWindow(a, b)
 				task.spawn(function()
 					RunService.Heartbeat:Wait()
 					if my ~= token then return end
-					local h = body.AbsoluteSize.Y / uiS()
+					local s = math.max(uiS(), 0.01)
+					local h = body.AbsoluteSize.Y / s
+					if h <= 0 then
+						clip.AutomaticSize = Enum.AutomaticSize.Y
+						clip.Size = UDim2.new(1, 0, 0, 0)
+						return
+					end
 					tweenE(clip, 0.28, {Size = UDim2.new(1, 0, 0, h)}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 					task.wait(0.3)
 					if my == token then clip.AutomaticSize = Enum.AutomaticSize.Y; clip.Size = UDim2.new(1, 0, 0, 0) end
 				end)
 			else
-				local h = clip.AbsoluteSize.Y / uiS()
+				local h = clip.AbsoluteSize.Y / math.max(uiS(), 0.01)
 				clip.AutomaticSize = Enum.AutomaticSize.None
 				clip.Size = UDim2.new(1, 0, 0, h)
 				tweenE(clip, 0.24, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
@@ -1097,7 +1102,7 @@ function Library.CreateWindow(a, b)
 			local knob = new("Frame", {Size = UDim2.fromOffset(11, 11), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 2, Parent = tr}, {round("full"), stroke(rgb(12, 12, 14), 2)})
 			local hit = new("TextButton", {Size = UDim2.new(1, 0, 0, 24), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), BackgroundTransparency = 1, Text = "", ZIndex = 3, Parent = tr})
 			local function render()
-				local pct = (val - min) / (max - min)
+				local pct = (max == min) and 0 or ((val - min) / (max - min))
 				fill.Size = UDim2.fromScale(pct, 1)
 				knob.Position = UDim2.fromScale(pct, 0.5)
 				box.Text = string.format("%." .. dec .. "f", val) .. (o.Suffix or "")
@@ -1119,7 +1124,10 @@ function Library.CreateWindow(a, b)
 				render()
 			end)
 			local dragging = false
-			local function fromX(x) setVal(min + math.clamp((x - tr.AbsolutePosition.X) / tr.AbsoluteSize.X, 0, 1) * (max - min)) end
+			local function fromX(x)
+				if tr.AbsoluteSize.X <= 0 then return end
+				setVal(min + math.clamp((x - tr.AbsolutePosition.X) / tr.AbsoluteSize.X, 0, 1) * (max - min))
+			end
 			hit.InputBegan:Connect(function(i) if isPress(i) then dragging = true; lockScroll(true); fromX(i.Position.X); tween(knob, 0.1, {Size = UDim2.fromOffset(14, 14)}) end end)
 			bind(UIS.InputChanged, function(i) if dragging and isMove(i) then fromX(i.Position.X) end end)
 			bind(UIS.InputEnded, function(i) if isPress(i) and dragging then dragging = false; lockScroll(false); tween(knob, 0.12, {Size = UDim2.fromOffset(11, 11)}) end end)
@@ -1199,7 +1207,7 @@ function Library.CreateWindow(a, b)
 			local obj = {Instance = row}
 			function obj.Get() if multi then return selectedList() end return single end
 			function obj.Set(v)
-				if multi then sel = {}; for _, x in ipairs(v or {}) do sel[x] = true end else single = v end
+				if multi then sel = {}; if type(v) == "table" then for _, x in ipairs(v) do sel[x] = true end end else single = v end
 				summary()
 			end
 			function obj.Refresh(newOpts)
@@ -1332,9 +1340,11 @@ function Library.CreateWindow(a, b)
 			local mode
 			local function pick(x, y)
 				if mode == "sv" then
+					if sv.AbsoluteSize.X <= 0 or sv.AbsoluteSize.Y <= 0 then return end
 					s = math.clamp((x - sv.AbsolutePosition.X) / sv.AbsoluteSize.X, 0, 1)
 					v = 1 - math.clamp((y - sv.AbsolutePosition.Y) / sv.AbsoluteSize.Y, 0, 1)
 				elseif mode == "hue" then
+					if hue.AbsoluteSize.X <= 0 then return end
 					h = math.clamp((x - hue.AbsolutePosition.X) / hue.AbsoluteSize.X, 0, 1)
 				end
 				upd(true)
@@ -1708,15 +1718,16 @@ function Library.CreateWindow(a, b)
 	local Tabs, Pages, TabOrder, Current = {}, {}, {}, nil
 
 	local function makePage(name, iconName)
-		local holder = new("CanvasGroup", {Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = Content})
+		local holder = new("Frame", {Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = Content})
+		local scrollerLayout = new("UIListLayout", {FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, L.GAP), SortOrder = Enum.SortOrder.LayoutOrder})
 		local scroller = new("ScrollingFrame", {
 			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
-			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3,
+			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.None, ScrollBarThickness = 3,
 			ScrollBarImageColor3 = Color3.fromRGB(110, 110, 118), ScrollingDirection = Enum.ScrollingDirection.Y,
 			ElasticBehavior = Enum.ElasticBehavior.Never, Parent = holder,
 		}, {
 			new("UIPadding", {PaddingLeft = UDim.new(0, L.PAD), PaddingRight = UDim.new(0, L.PAD), PaddingTop = UDim.new(0, 14), PaddingBottom = UDim.new(0, 18)}),
-			new("UIListLayout", {FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, L.GAP), SortOrder = Enum.SortOrder.LayoutOrder}),
+			scrollerLayout,
 		})
 		table.insert(ScrollerList, scroller)
 		local empty = new("Frame", {LayoutOrder = 999, Size = UDim2.new(1, 0, 0, 190), BackgroundTransparency = 1, Parent = scroller})
@@ -1734,8 +1745,16 @@ function Library.CreateWindow(a, b)
 			hostScale,
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, L.GAP), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Top}),
 		})
-		local function syncWrap() Wrap.Size = UDim2.new(1, 0, 0, math.ceil(Host.AbsoluteSize.Y / Scale.Scale)) end
+		local function syncWrap()
+			local sc = math.max(Scale.Scale, 0.01)
+			local h = math.ceil(Host.AbsoluteSize.Y / sc)
+			Wrap.Size = UDim2.new(1, 0, 0, h)
+			local contentH = math.ceil(scrollerLayout.AbsoluteContentSize.Y / sc) + 32
+			scroller.CanvasSize = UDim2.fromOffset(0, contentH)
+		end
 		Host:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncWrap)
+		scrollerLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncWrap)
+		Scale:GetPropertyChangedSignal("Scale"):Connect(function() task.defer(syncWrap) end)
 		table.insert(contentHosts, function(v)
 			hostScale.Scale = v
 			Host.Size = UDim2.new(1 / v, 0, 0, 0)
@@ -1791,6 +1810,7 @@ function Library.CreateWindow(a, b)
 			g.frame.Visible = (not searching) or titleHit or any
 			g.refresh()
 		end
+		if page.Sync then task.defer(page.Sync) end
 	end
 
 	local function paintTabs(instant)
@@ -1833,9 +1853,12 @@ function Library.CreateWindow(a, b)
 		for n in pairs(Tabs) do Pages[n].Holder.Visible = (n == name) end
 		paintTabs(false)
 		local h = Pages[name].Holder
-		h.GroupTransparency = 1
 		h.Position = UDim2.fromOffset(0, 10)
-		tweenE(h, 0.3, {GroupTransparency = 0, Position = UDim2.fromOffset(0, 0)}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		tweenE(h, 0.28, {Position = UDim2.fromOffset(0, 0)}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		if Pages[name].Sync then
+			Pages[name].Sync()
+			task.defer(Pages[name].Sync)
+		end
 		if SearchBox.Visible and SearchBox.Text ~= "" then filterPage(Pages[name], SearchBox.Text) end
 		reveal(Tabs[name].btn)
 	end
@@ -2032,10 +2055,14 @@ function Library.CreateWindow(a, b)
 		pillShow(false)
 		Main.Size = UDim2.new(0, 0, 0, 2)
 		Root.Visible = true
+		if Current and Pages[Current] and Pages[Current].Sync then task.defer(Pages[Current].Sync) end
 		local t1 = TweenService:Create(Main, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(1, 0, 0, 2)})
 		t1:Play(); t1.Completed:Wait()
+		if not Gui.Parent then folding = false; return end
 		local t2 = TweenService:Create(Main, TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = UDim2.fromScale(1, 1)})
 		t2:Play(); t2.Completed:Wait()
+		if not Gui.Parent then folding = false; return end
+		for _, pg in pairs(Pages) do if pg.Sync then pg.Sync() end end
 		ringsVisible(true)
 		folding = false
 	end
