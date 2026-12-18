@@ -864,6 +864,25 @@ function Library.CreateWindow(a, b)
 		if not (fsOK and delfile and isfile(cfgPath(name))) then return false end
 		return (pcall(delfile, cfgPath(name)))
 	end
+	local function getAutoload()
+		if type(State.autoloadFile) == "string" and State.autoloadFile ~= "" then return State.autoloadFile end
+		return nil
+	end
+	local function setAutoload(name)
+		if type(name) == "string" and name ~= "" then
+			State.autoloadFile = name
+		else
+			State.autoloadFile = nil
+		end
+		saveState()
+	end
+	local function resolveAutoloadFile()
+		if not fsOK then return nil end
+		local pinned = getAutoload()
+		if pinned and isfile(cfgPath(pinned)) then return pinned end
+		if isfile(cfgPath("autosave")) then return "autosave" end
+		return nil
+	end
 
 	local function exportCode(extraFn)
 		local data = {v = 1, name = CFG.Name, flags = {}}
@@ -1455,7 +1474,7 @@ function Library.CreateWindow(a, b)
 			return obj
 		end
 
-		-- ชุดจัดการไฟล์ config: เลือกไฟล์ + ช่องพิมพ์ชื่อ + ปุ่ม Create / Load / Save / Delete
+		-- ชุดจัดการไฟล์ config: เลือกไฟล์ + ช่องพิมพ์ชื่อ + ปุ่ม Create / Load / Save / Delete / Auto-load
 		function self:ConfigManager(o)
 			o = o or {}
 			if not fsOK then
@@ -1463,8 +1482,6 @@ function Library.CreateWindow(a, b)
 				if o.Share ~= false then self:ConfigShare{Export = o.Export, Import = o.Import} end
 				return nil
 			end
-			local picker = self:FilePicker{Name = o.PickerName or "Config", Help = "เลือกไฟล์ที่เคยบันทึกไว้", Folder = cfgFolder(), Extension = ".json"}
-			local nameBox = self:Input{Name = o.InputName or "New name", Placeholder = "พิมพ์ชื่อไฟล์..."}
 			local function clean(n)
 				n = tostring(n or "")
 				n = (n:gsub("^%s+", ""))
@@ -1476,14 +1493,34 @@ function Library.CreateWindow(a, b)
 				for _, f in ipairs(listFiles(cfgFolder(), ".json")) do if f == n then return true end end
 				return false
 			end
+			local initialFile = nil
+			if State.activeConfig and exists(State.activeConfig) then
+				initialFile = State.activeConfig
+			elseif getAutoload() and exists(getAutoload()) then
+				initialFile = getAutoload()
+			end
+			local picker = self:FilePicker{Name = o.PickerName or "Config", Help = "เลือกไฟล์ที่เคยบันทึกไว้", Folder = cfgFolder(), Extension = ".json", Default = initialFile}
+			local nameBox = self:Input{Name = o.InputName or "New name", Placeholder = "พิมพ์ชื่อไฟล์..."}
+			local autoInfo = self:InfoRow{Name = "Auto-load file", Value = getAutoload() or "autosave (default)"}
+			local function updateAutoInfo()
+				local a = getAutoload()
+				if a and exists(a) then
+					autoInfo.Set(a)
+				elseif a then
+					autoInfo.Set(a .. " (missing)")
+				else
+					autoInfo.Set("autosave (default)")
+				end
+			end
 			local function toast(msg, kind) notify{Title = "Config", Content = msg, Type = kind or "info", Duration = 2.5} end
 			local function create()
 				local n = clean(nameBox.Get())
 				if not n then toast("ใส่ชื่อไฟล์ก่อน (ห้ามมี / \\ : * ? \" < > |)", "warning"); return end
 				if exists(n) then toast("มีไฟล์ชื่อ " .. n .. " อยู่แล้ว", "warning"); return end
 				if cfgSave(n) then
+					State.activeConfig = n; saveState()
 					toast("สร้างไฟล์ " .. n .. " แล้ว", "success")
-					picker.Refresh(); picker.Set(n); nameBox.Set("")
+					picker.Refresh(); picker.Set(n); nameBox.Set(""); updateAutoInfo()
 					if o.OnCreate then task.spawn(pcall, o.OnCreate, n) end
 				else
 					toast("สร้างไฟล์ไม่สำเร็จ", "error")
@@ -1493,6 +1530,7 @@ function Library.CreateWindow(a, b)
 				local n = picker.Get()
 				if not n then toast("เลือกไฟล์ก่อน", "warning"); return end
 				if cfgLoad(n) then
+					State.activeConfig = n; saveState()
 					toast("โหลด " .. n .. " แล้ว", "success")
 					if o.OnLoad then task.spawn(pcall, o.OnLoad, n) end
 				else
@@ -1501,9 +1539,22 @@ function Library.CreateWindow(a, b)
 			end
 			local function save()
 				local n = picker.Get()
-				if not n then toast("เลือกไฟล์ที่จะบันทึกทับก่อน", "warning"); return end
+				local typed = clean(nameBox.Get())
+				local createdNew = false
+				if not n and typed then
+					n = typed
+					createdNew = not exists(n)
+				end
+				if not n then toast("เลือกไฟล์ที่จะบันทึกทับ หรือใส่ชื่อใหม่ก่อน", "warning"); return end
 				if cfgSave(n) then
-					toast("บันทึกทับ " .. n .. " แล้ว", "success")
+					State.activeConfig = n; saveState()
+					if createdNew or (not picker.Get()) then
+						picker.Refresh(); picker.Set(n); nameBox.Set("")
+						toast("สร้างและบันทึกไฟล์ " .. n .. " แล้ว", "success")
+					else
+						toast("บันทึกทับ " .. n .. " แล้ว", "success")
+					end
+					updateAutoInfo()
 					if o.OnSave then task.spawn(pcall, o.OnSave, n) end
 				else
 					toast("บันทึกไม่สำเร็จ", "error")
@@ -1513,12 +1564,26 @@ function Library.CreateWindow(a, b)
 				local n = picker.Get()
 				if not n then toast("เลือกไฟล์ที่จะลบก่อน", "warning"); return end
 				if cfgDelete(n) then
+					if State.activeConfig == n then State.activeConfig = nil; saveState() end
+					if getAutoload() == n then setAutoload(nil) end
 					toast("ลบ " .. n .. " แล้ว", "success")
-					picker.Refresh(); picker.Set(nil)
+					picker.Refresh(); picker.Set(nil); updateAutoInfo()
 					if o.OnDelete then task.spawn(pcall, o.OnDelete, n) end
 				else
 					toast("ลบไม่สำเร็จ", "error")
 				end
+			end
+			local function setAuto()
+				local n = picker.Get()
+				if not n then toast("เลือกไฟล์ที่จะใช้ Auto-load ก่อน", "warning"); return end
+				if not exists(n) then toast("ไม่พบไฟล์ " .. n, "error"); return end
+				setAutoload(n); updateAutoInfo()
+				toast("ตั้งให้โหลด " .. n .. " อัตโนมัติตอนเข้าเกมแล้ว", "success")
+				if o.OnSetAutoload then task.spawn(pcall, o.OnSetAutoload, n) end
+			end
+			local function clearAuto()
+				setAutoload(nil); updateAutoInfo()
+				toast("กลับไปใช้ autosave อัตโนมัติตอนเข้าเกมแล้ว", "info")
 			end
 			self:ButtonRow{
 				{Name = "Create", Icon = "check", Style = "primary", Callback = create},
@@ -1528,8 +1593,12 @@ function Library.CreateWindow(a, b)
 				{Name = "Save", Callback = save},
 				{Name = "Delete", Icon = "x", Style = "danger", Callback = delete},
 			}
+			self:ButtonRow{
+				{Name = "Set Auto-load", Icon = "star", Callback = setAuto},
+				{Name = "Reset Auto-load", Icon = "rotate-ccw", Callback = clearAuto},
+			}
 			if o.Share ~= false then self:ConfigShare{Export = o.Export, Import = o.Import} end
-			return {Picker = picker, Input = nameBox}
+			return {Picker = picker, Input = nameBox, Status = autoInfo, SetAutoload = setAuto, GetAutoload = getAutoload}
 		end
 
 		function self:ConfigShare(o)
@@ -2208,6 +2277,8 @@ function Library.CreateWindow(a, b)
 	function Window:LoadConfig(name) return cfgLoad(name) end
 	function Window:DeleteConfig(name) return cfgDelete(name) end
 	function Window:ListConfigs() return listFiles(cfgFolder(), ".json") end
+	function Window:SetAutoload(name) setAutoload(name) end
+	function Window:GetAutoload() return getAutoload() end
 	function Window:ExportCode(extraFn) return exportCode(extraFn) end
 	function Window:ImportCode(code, importFn) return importCode(code, importFn) end
 	function Window:SetLoading(progress, text) if loader then loader.set(progress, text) end end
@@ -2333,23 +2404,23 @@ function Library.CreateWindow(a, b)
 		-- ซ้าย: หน้าตา + Config
 		local ap = st.Left:Group("Appearance", "palette")
 		ap:ThemePicker()
-		ap:Slider{Name = "Transparency", Help = "ความโปร่งของพื้นหลัง การ์ด และปุ่ม", Min = 0, Max = 80, Step = 5, Default = math.floor(Glass * 100 + 0.5), Suffix = "%",
+		ap:Slider{Name = "Transparency", Flag = "__ui_glass", Help = "ความโปร่งของพื้นหลัง การ์ด และปุ่ม", Min = 0, Max = 80, Step = 5, Default = math.floor(Glass * 100 + 0.5), Suffix = "%",
 			Callback = function(v) setGlass(v / 100) end}
-		ap:Toggle{Name = "Snowfall", Help = "หิมะตกช้าๆ (เฉพาะธีม Winter)", Default = true, Callback = function(v) snowOn = v; fxUpdate() end}
-		ap:Toggle{Name = "Winter background", Help = "ภาพพื้นหลังของธีม Winter", Default = true, Callback = function(v) bgOn = v; fxUpdate() end}
-		ap:Toggle{Name = "Frost effects", Help = "แสงออโรร่า/ขอบกระจก (Winter) และแสงนวลขาวดำ (Zenith)", Default = true, Callback = function(v) decoOn = v; fxUpdate() end}
-		ap:Toggle{Name = "Window glow", Default = true, Callback = function(v) glowOn = v; ringsVisible(true) end}
+		ap:Toggle{Name = "Snowfall", Flag = "__ui_snow", Help = "หิมะตกช้าๆ (เฉพาะธีม Winter)", Default = true, Callback = function(v) snowOn = v; fxUpdate() end}
+		ap:Toggle{Name = "Winter background", Flag = "__ui_bg", Help = "ภาพพื้นหลังของธีม Winter", Default = true, Callback = function(v) bgOn = v; fxUpdate() end}
+		ap:Toggle{Name = "Frost effects", Flag = "__ui_deco", Help = "แสงออโรร่า/ขอบกระจก (Winter) และแสงนวลขาวดำ (Zenith)", Default = true, Callback = function(v) decoOn = v; fxUpdate() end}
+		ap:Toggle{Name = "Window glow", Flag = "__ui_glow", Default = true, Callback = function(v) glowOn = v; ringsVisible(true) end}
 
 		local cf = st.Left:Group("Config", "book-open")
-		cf:Toggle{Name = "Auto-save settings", Help = "บันทึกค่าตั้งทุก 10 วินาที (ไฟล์ autosave)", Default = State.autosave ~= false,
+		cf:Toggle{Name = "Auto-save settings", Help = "บันทึกค่าตั้งอัตโนมัติทุก 10 วินาที และตอนปิดหน้าต่าง (ไฟล์ autosave)", Default = State.autosave ~= false,
 			Callback = function(v) State.autosave = v; saveState() end}
-		cf:Toggle{Name = "Auto-load on start", Help = "โหลดค่าที่บันทึกไว้ให้อัตโนมัติเมื่อเปิดสคริปต์ (ฟังก์ชันที่เปิดไว้จะทำงานทันที)", Default = State.autoload ~= false,
+		cf:Toggle{Name = "Auto-load on start", Help = "โหลดไฟล์ Auto-load ที่ตั้งไว้ (หรือ autosave) ให้อัตโนมัติเมื่อเข้าเกมใหม่", Default = State.autoload ~= false,
 			Callback = function(v) State.autoload = v; saveState() end}
 		cf:ConfigManager{}
 
 		-- ขวา: หน้าต่าง + เครื่องมือช่วย
 		local win = st.Right:Group("Window", "sliders-horizontal")
-		win:Slider{Name = "Window size", Help = "ขยาย/ย่อทั้งหน้าต่าง", Min = 0.6, Max = 1.5, Step = 0.05, Default = math.floor(Scale.Scale * 20 + 0.5) / 20,
+		win:Slider{Name = "Window size", Flag = "__ui_scale", Help = "ขยาย/ย่อทั้งหน้าต่าง", Min = 0.6, Max = 1.5, Step = 0.05, Default = math.floor(Scale.Scale * 20 + 0.5) / 20,
 			Callback = function(v) CFG.AutoScale = false; Scale.Scale = v; placeRoot(Root.Position.X.Offset, Root.Position.Y.Offset) end}
 		local csInfo = win:InfoRow{Name = "Content size", Value = math.floor(CSV.v * 100 + 0.5) .. "%"}
 		win:Label("ปรับเฉพาะข้างในฟังก์ชัน (ตัวอักษร ปุ่ม สไลเดอร์) กรอบหน้าต่างไม่ขยายตาม")
@@ -2359,8 +2430,8 @@ function Library.CreateWindow(a, b)
 			{Name = "ปกติ", Icon = "rotate-ccw", Callback = function() setContentScale(1); showCS() end},
 			{Name = "ใหญ่ขึ้น", Icon = "chevron-up", Callback = function() setContentScale(CSV.v + 0.1); showCS() end},
 		}
-		win:Toggle{Name = "Floating button", Help = "ปุ่มวงกลมลอย ลากย้ายได้ กดเพื่อเปิด/ปิดหน้าต่าง", Default = floatOn, Callback = function(v) setFloat(v) end}
-		win:Keybind{Name = "Toggle key", Help = "ปุ่มซ่อน/แสดงหน้าต่าง", Default = CFG.ToggleKey, OnChange = function(k) if k then CFG.ToggleKey = k end end}
+		win:Toggle{Name = "Floating button", Flag = "__ui_float", Help = "ปุ่มวงกลมลอย ลากย้ายได้ กดเพื่อเปิด/ปิดหน้าต่าง", Default = floatOn, Callback = function(v) setFloat(v) end}
+		win:Keybind{Name = "Toggle key", Flag = "__ui_togglekey", Help = "ปุ่มซ่อน/แสดงหน้าต่าง", Default = CFG.ToggleKey, OnChange = function(k) if k then CFG.ToggleKey = k end end}
 		win:ButtonRow{
 			{Name = "Reset position", Icon = "rotate-ccw", Callback = function() Root.Position = UDim2.fromScale(0.5, 0.5); State.pos = nil; saveState() end},
 			{Name = "Unload", Icon = "power", Style = "danger", Callback = function() Gui:Destroy() end},
@@ -2437,9 +2508,9 @@ function Library.CreateWindow(a, b)
 			end)
 		end
 		local ut = st.Right:Group("Utilities", "zap")
-		ut:Toggle{Name = "Anti-AFK", Description = "กันโดนเตะเพราะไม่ขยับ", Default = true, Callback = setAntiAfk}
-		ut:Toggle{Name = "Auto-rejoin", Description = "เข้าเกมใหม่เองเมื่อหลุด/โดนเตะ", Default = false, Callback = setAutoRejoin}
-		ut:Toggle{Name = "FPS boost", Description = "ปิดเงา ลดคุณภาพกราฟิก", Default = false, Callback = setBoost}
+		ut:Toggle{Name = "Anti-AFK", Flag = "__ui_antiafk", Description = "กันโดนเตะเพราะไม่ขยับ", Default = true, Callback = setAntiAfk}
+		ut:Toggle{Name = "Auto-rejoin", Flag = "__ui_autorejoin", Description = "เข้าเกมใหม่เองเมื่อหลุด/โดนเตะ", Default = false, Callback = setAutoRejoin}
+		ut:Toggle{Name = "FPS boost", Flag = "__ui_fpsboost", Description = "ปิดเงา ลดคุณภาพกราฟิก", Default = false, Callback = setBoost}
 		ut:ButtonRow{
 			{Name = "Rejoin", Icon = "refresh-cw", Callback = rejoin},
 			{Name = "Server hop", Icon = "play", Callback = hop},
@@ -2588,9 +2659,15 @@ function Library.CreateWindow(a, b)
 		if not Gui.Parent then return end
 		ready = true
 		uiLive = true
-		if State.autoload ~= false and fsOK and isfile(cfgPath("autosave")) then
-			if cfgLoad("autosave") then notify{Title = CFG.Brand, Content = "โหลดค่าตั้งที่บันทึกไว้แล้ว", Type = "success", Duration = 2.5} end
+		if State.autoload ~= false then
+			local target = resolveAutoloadFile()
+			if target and cfgLoad(target) then
+				notify{Title = CFG.Brand, Content = "โหลดค่าตั้ง " .. target .. " แล้ว", Type = "success", Duration = 2.5}
+			end
 		end
+		Gui.Destroying:Connect(function()
+			if State.autosave ~= false and uiLive then pcall(cfgSave, "autosave") end
+		end)
 		if savedTab and Tabs[savedTab] then select_(savedTab) end
 		for _, pg in pairs(Pages) do if pg.Sync then pg.Sync() end end
 		foldOpen()
