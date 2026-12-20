@@ -811,7 +811,9 @@ function Library:CreateWindow(opts)
 	local function layoutTabs()
 		for n, t in pairs(Tabs) do
 			if showTabNames then
-				local tw = math.ceil(measure(n, sans(W_.Medium), 14.2))
+				local txt = (t.lbl and t.lbl.Text ~= "") and t.lbl.Text or n
+				local fsz = (t.lbl and t.lbl.TextSize and t.lbl.TextSize > 0) and t.lbl.TextSize or 14.2
+				local tw = math.ceil(measure(txt, sans(W_.Medium), fsz))
 				t.btn.Size = UDim2.fromOffset(tw + 49, 34)
 				t.ico.AnchorPoint = Vector2.new(0, 0.5)
 				t.ico.Position = UDim2.new(0, 12.5, 0.5, 0)
@@ -824,6 +826,9 @@ function Library:CreateWindow(opts)
 			end
 		end
 		paintTabs(true)
+		task.defer(function()
+			if ActivePill and ActivePill.Parent then moveActivePill(true) end
+		end)
 	end
 
 	local function reveal(btn)
@@ -1691,6 +1696,9 @@ function Library:CreateWindow(opts)
 	}, {
 		new("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Bottom}),
 	})
+	local MAX_TOASTS = 4
+	local activeToasts = 0
+	local toastQueue = {}
 	local toastSeq = 0
 	local TOAST_META = {
 		info = {ic = "info", col = rgb(148, 163, 184)},
@@ -1698,8 +1706,16 @@ function Library:CreateWindow(opts)
 		warning = {ic = "bell", col = rgb(251, 191, 36)},
 		error = {ic = "x", col = rgb(248, 113, 113)},
 	}
-	local function notify(nOpts)
+	local showToastNow
+	local function flushToastQueue()
+		while activeToasts < MAX_TOASTS and #toastQueue > 0 do
+			local nextOpts = table.remove(toastQueue, 1)
+			showToastNow(nextOpts)
+		end
+	end
+	showToastNow = function(nOpts)
 		nOpts = nOpts or {}
+		activeToasts += 1
 		toastSeq += 1
 		local kind = nOpts.Type or "info"
 		local meta = TOAST_META[kind] or TOAST_META.info
@@ -1786,7 +1802,11 @@ function Library:CreateWindow(opts)
 			if closed then return end
 			closed = true
 			tweenE(card, 0.24, {Position = UDim2.fromOffset(340, 0)}, Enum.EasingStyle.Quint)
-			task.delay(0.26, function() if wrap.Parent then wrap:Destroy() end end)
+			task.delay(0.26, function()
+				if wrap.Parent then wrap:Destroy() end
+				activeToasts = math.max(0, activeToasts - 1)
+				flushToastQueue()
+			end)
 		end
 
 		local disBtn = new("TextButton", {
@@ -1814,6 +1834,111 @@ function Library:CreateWindow(opts)
 		tweenE(card, 0.30, {Position = UDim2.fromOffset(0, 0)}, Enum.EasingStyle.Quint)
 		if dur > 0 then task.delay(dur, dismiss) end
 	end
+	local function notify(nOpts)
+		nOpts = nOpts or {}
+		if activeToasts >= MAX_TOASTS then
+			table.insert(toastQueue, nOpts)
+			return
+		end
+		showToastNow(nOpts)
+	end
+
+	-- Global Text / Font Size Scale (default 1.15x = +15%, range 0.85x - 1.40x)
+	local textScale = math.clamp(tonumber(State.textScale) or 1.15, 0.85, 1.40)
+	local baseTextSizes = setmetatable({}, {__mode = "k"})
+	local textScaleLabels = {}
+	local function isTextObj(o)
+		return o and (o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox"))
+	end
+	local function applyTextScaleTo(o)
+		if not isTextObj(o) then return end
+		local base = baseTextSizes[o]
+		if not base then
+			base = o.TextSize
+			if base <= 0 then return end
+			baseTextSizes[o] = base
+		end
+		local scaled = math.max(8, math.round(base * textScale * 2) / 2)
+		if math.abs(o.TextSize - scaled) > 0.01 then
+			o.TextSize = scaled
+		end
+	end
+	local function applyTextScaleAll()
+		for _, d in ipairs(Gui:GetDescendants()) do
+			applyTextScaleTo(d)
+		end
+		local pct = tostring(math.round(textScale * 100)) .. "%"
+		for _, fn in ipairs(textScaleLabels) do
+			pcall(fn, pct)
+		end
+		layoutTabs()
+	end
+	local function setTextScale(sc)
+		textScale = math.clamp(math.round((tonumber(sc) or 1.15) * 20) / 20, 0.85, 1.40)
+		State.textScale = textScale
+		saveState()
+		applyTextScaleAll()
+	end
+
+	-- Built-in Language Switcher ("en" / "th", persisted in State.language)
+	local lang = (State.language == "th" or (State.language == nil and opts.Language == "th")) and "th" or "en"
+	local langCallbacks = {}
+	local I18N_TH = {
+		["Home"] = "หน้าหลัก",
+		["Settings"] = "ตั้งค่า",
+		["Search..."] = "ค้นหา...",
+		["Theme"] = "ธีม",
+		["Interface"] = "หน้าตา UI",
+		["Configuration"] = "การตั้งค่า",
+		["Utilities"] = "เครื่องมือ",
+		["Top Style"] = "สไตล์ปุ่มบน",
+		["Show Tab Names"] = "แสดงชื่อแท็บ",
+		["Ambient Effects"] = "เอฟเฟกต์พื้นหลัง",
+		["Text Size"] = "ขนาดตัวอักษร",
+		["Language"] = "ภาษา",
+		["Auto Hide on Run"] = "ซ่อน UI อัตโนมัติ",
+		["Profile"] = "โปรไฟล์",
+		["Auto Load Profile"] = "โหลดโปรไฟล์อัตโนมัติ",
+		["Save"] = "บันทึก",
+		["Load"] = "โหลด",
+		["Copy ZUI1 Code"] = "คัดลอกโค้ด",
+		["Delete Profile"] = "ลบโปรไฟล์",
+		["Ready to play"] = "พร้อมใช้งาน",
+	}
+	local I18N_EN = {}
+	for en, th in pairs(I18N_TH) do I18N_EN[th] = en end
+	local function applyLanguageToObj(o)
+		if not o then return end
+		if o:IsA("TextBox") and o.PlaceholderText ~= "" then
+			local map = (lang == "th") and I18N_TH or I18N_EN
+			if map[o.PlaceholderText] then o.PlaceholderText = map[o.PlaceholderText] end
+		end
+		if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text ~= "" then
+			local map = (lang == "th") and I18N_TH or I18N_EN
+			if map[o.Text] then o.Text = map[o.Text] end
+		end
+	end
+	local function applyLanguageAll()
+		for _, d in ipairs(Gui:GetDescendants()) do
+			applyLanguageToObj(d)
+		end
+		layoutTabs()
+		for _, fn in ipairs(langCallbacks) do pcall(fn, lang) end
+	end
+	local function setLanguage(code)
+		local target = (code == "th" or code == "TH" or code == "Thai") and "th" or "en"
+		lang = target
+		State.language = lang
+		saveState()
+		applyLanguageAll()
+	end
+	Gui.DescendantAdded:Connect(function(d)
+		if isTextObj(d) then
+			task.defer(function()
+				if d.Parent then applyTextScaleTo(d) end
+			end)
+		end
+	end)
 
 	local Window = {Gui = Gui, Root = Root, Main = Main, Inner = Inner, Tabs = Pages, Colors = C}
 	function Window:Notify(nOpts) notify(nOpts) end
@@ -2382,6 +2507,20 @@ function Library:CreateWindow(opts)
 	function Window:SetUIStyle(mode) applyStyle(mode); State.uiStyle = mode; saveState() end
 	function Window:SetShowTabNames(v) showTabNames = v and true or false; State.showTabNames = showTabNames; saveState(); layoutTabs() end
 	function Window:SetGlass(g) Glass = math.clamp(g, 0, 0.75); State.glass = Glass; saveState(); derive(); for _, fn in ipairs(reg) do pcall(fn, true) end end
+	function Window:SetTextScale(s) setTextScale(s) end
+	function Window:GetTextScale() return textScale end
+	function Window:SetLanguage(code) setLanguage(code) end
+	function Window:GetLanguage() return lang end
+	function Window:OnLanguageChanged(fn)
+		if type(fn) == "function" then table.insert(langCallbacks, fn) end
+	end
+	local autoHideOnRun = (State.autoHideOnRun == true) or (State.autoHideOnRun == nil and opts.AutoHideOnRun == true)
+	function Window:SetAutoHide(v)
+		autoHideOnRun = v and true or false
+		State.autoHideOnRun = autoHideOnRun
+		saveState()
+	end
+	function Window:GetAutoHide() return autoHideOnRun end
 	function Window:SetKeyLabel(str) keyCustomText = (type(str) == "string" and str ~= "") and str or nil; paintKeyTimer() end
 	function Window:Destroy() if Gui and Gui.Parent then Gui:Destroy() end end
 
@@ -2389,10 +2528,21 @@ function Library:CreateWindow(opts)
 	if opts.AntiAfk ~= false then setAntiAfk(true) end
 	task.delay(0.8, function()
 		if unloaded or not Gui.Parent then return end
+		applyTextScaleAll()
+		if lang == "th" then applyLanguageAll() end
 		if State.autoload == true and fsOK and State.autoloadFile and isfile(cfgPath(State.autoloadFile)) then
 			if cfgLoad(State.autoloadFile) then
 				notify{Title = "Auto-Load", Content = "Loaded profile '" .. State.autoloadFile .. "'", Type = "success", Duration = 2.4}
 			end
+		end
+		if autoHideOnRun and Root.Visible then
+			task.spawn(foldClose, false)
+			notify{
+				Title = (lang == "th") and "ซ่อน UI แล้ว" or "UI Hidden",
+				Content = (lang == "th") and "กดปุ่มลอยหรือคีย์ลัดเพื่อเปิดอีกครั้ง" or "Tap the floating orb or toggle key to reopen",
+				Type = "info",
+				Duration = 3.0,
+			}
 		end
 	end)
 
@@ -3570,16 +3720,48 @@ function Library:CreateWindow(opts)
 		local stRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Parent = uiBody})
 		T{p = stRow, t = "Top Style", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.45, 0, 1, 0)}
 		local stSeg = new("Frame", {Size = UDim2.fromOffset(118, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, BorderSizePixel = 0, Parent = stRow}, {round(7), stroke("line", 1, C.lineTr)})
-		local bStudio = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.88, Text = "Studio", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = stSeg}, {round(5)})
-		local bIcons = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.new(0.5, 0, 0, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1, Text = "Icons", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = stSeg}, {round(5)})
-		bStudio.MouseButton1Click:Connect(function() applyStyle("Studio"); tween(bStudio, 0.14, {BackgroundTransparency = 0.88}); tween(bIcons, 0.14, {BackgroundTransparency = 1}) end)
-		bIcons.MouseButton1Click:Connect(function() applyStyle("Icons"); tween(bIcons, 0.14, {BackgroundTransparency = 0.88}); tween(bStudio, 0.14, {BackgroundTransparency = 1}) end)
+		local isStudioInit = (uiStyle == "Studio")
+		local bStudio = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = isStudioInit and 0.88 or 1, Text = "Studio", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = isStudioInit and "text" or "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = stSeg}, {round(5)})
+		local bIcons = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.new(0.5, 0, 0, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = isStudioInit and 1 or 0.88, Text = "Icons", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = isStudioInit and "sub" or "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = stSeg}, {round(5)})
+		bStudio.MouseButton1Click:Connect(function() applyStyle("Studio"); State.uiStyle = "Studio"; saveState(); tween(bStudio, 0.14, {BackgroundTransparency = 0.88, TextColor3 = C.text}); tween(bIcons, 0.14, {BackgroundTransparency = 1, TextColor3 = C.sub}); layoutTabs() end)
+		bIcons.MouseButton1Click:Connect(function() applyStyle("Icons"); State.uiStyle = "Icons"; saveState(); tween(bIcons, 0.14, {BackgroundTransparency = 0.88, TextColor3 = C.text}); tween(bStudio, 0.14, {BackgroundTransparency = 1, TextColor3 = C.sub}); layoutTabs() end)
 
 		mkToggleRow(uiBody, 2, "Show Tab Names", showTabNames, function(v)
 			showTabNames = v; layoutTabs()
 		end)
 		mkToggleRow(uiBody, 3, "Ambient Effects", ambientOn, function(v)
 			ambientOn = v; rebuildAmbient(activeThemeName)
+		end)
+		local tsRow = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Parent = uiBody})
+		T{p = tsRow, t = "Text Size", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.45, 0, 1, 0)}
+		local tsSeg = new("Frame", {Size = UDim2.fromOffset(118, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, BorderSizePixel = 0, Parent = tsRow}, {round(7), stroke("line", 1, C.lineTr)})
+		local tsMinus = new("TextButton", {Size = UDim2.new(0, 30, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.94, Text = "A-", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = tsSeg}, {round(5)})
+		local tsVal = new("TextLabel", {Size = UDim2.new(1, -64, 1, 0), Position = UDim2.fromOffset(32, 0), BackgroundTransparency = 1, Text = tostring(math.round(textScale * 100)) .. "%", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = "text", Parent = tsSeg})
+		local tsPlus = new("TextButton", {Size = UDim2.new(0, 30, 1, -4), Position = UDim2.new(1, -32, 0, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.94, Text = "A+", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = tsSeg}, {round(5)})
+		baseTextSizes[tsMinus] = 10
+		baseTextSizes[tsVal] = 10
+		baseTextSizes[tsPlus] = 10
+		table.insert(textScaleLabels, function(pct) if tsVal.Parent then tsVal.Text = pct end end)
+		mkBounce(tsMinus); mkBounce(tsPlus)
+		tsMinus.MouseButton1Click:Connect(function() setTextScale(textScale - 0.05) end)
+		tsPlus.MouseButton1Click:Connect(function() setTextScale(textScale + 0.05) end)
+		local lgRow = new("Frame", {LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Parent = uiBody})
+		T{p = lgRow, t = "Language", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.45, 0, 1, 0)}
+		local lgSeg = new("Frame", {Size = UDim2.fromOffset(118, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, BorderSizePixel = 0, Parent = lgRow}, {round(7), stroke("line", 1, C.lineTr)})
+		local bEN = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = (lang == "en") and 0.88 or 1, Text = "EN", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = (lang == "en") and "text" or "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = lgSeg}, {round(5)})
+		local bTH = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.new(0.5, 0, 0, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = (lang == "th") and 0.88 or 1, Text = "ไทย", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = (lang == "th") and "text" or "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = lgSeg}, {round(5)})
+		local function paintLangBtns()
+			local isTH = (lang == "th")
+			tween(bEN, 0.14, {BackgroundTransparency = isTH and 1 or 0.88, TextColor3 = isTH and C.sub or C.text})
+			tween(bTH, 0.14, {BackgroundTransparency = isTH and 0.88 or 1, TextColor3 = isTH and C.text or C.sub})
+		end
+		table.insert(langCallbacks, paintLangBtns)
+		bEN.MouseButton1Click:Connect(function() setLanguage("en") end)
+		bTH.MouseButton1Click:Connect(function() setLanguage("th") end)
+		mkToggleRow(uiBody, 6, (lang == "th") and "ซ่อน UI อัตโนมัติ" or "Auto Hide on Run", autoHideOnRun, function(v)
+			autoHideOnRun = v and true or false
+			State.autoHideOnRun = autoHideOnRun
+			saveState()
 		end)
 
 		-- RIGHT 1: Configuration Profiles
