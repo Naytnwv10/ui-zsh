@@ -284,6 +284,12 @@ function Library:CreateWindow(opts)
 		AutoScale = (opts.AutoScale ~= false),
 		Scale = opts.Scale or 1,
 		FloatButton = (opts.FloatButton == true),
+		Loading = (opts.Loading ~= false),
+		LoadingTime = tonumber(opts.LoadingTime) or 1.65,
+		LoadingSteps = opts.LoadingSteps,
+		LoadingManual = (opts.LoadingManual == true),
+		AutoHome = (opts.AutoHome ~= false),
+		AutoSettings = (opts.AutoSettings ~= false),
 	}
 
 	local GUI_NAME = "ZenithLite_" .. CFG.Name
@@ -2355,7 +2361,6 @@ function Library:CreateWindow(opts)
 	Gui.Destroying:Connect(function()
 		if unloaded then return end
 		unloaded = true
-		if State.autosave ~= false and fsOK then pcall(cfgSave, "autosave") end
 		Window:DisconnectAll()
 		for _, fn in ipairs(unloadCallbacks) do pcall(fn) end
 		if _env.__ZenithLiteActive[GUI_NAME] == Window then
@@ -2380,21 +2385,15 @@ function Library:CreateWindow(opts)
 	function Window:SetKeyLabel(str) keyCustomText = (type(str) == "string" and str ~= "") and str or nil; paintKeyTimer() end
 	function Window:Destroy() if Gui and Gui.Parent then Gui:Destroy() end end
 
-	-- Auto-load & Auto-save background manager (starts once script finishes mounting tabs)
+	-- Manual config only (no background auto-save). Optional Auto-Load runs ONLY if user explicitly enables it.
 	if opts.AntiAfk ~= false then setAntiAfk(true) end
 	task.delay(0.8, function()
 		if unloaded or not Gui.Parent then return end
-		if State.autoload ~= false and fsOK then
-			local target = (State.autoloadFile and isfile(cfgPath(State.autoloadFile))) and State.autoloadFile or (isfile(cfgPath("autosave")) and "autosave" or nil)
-			if target and cfgLoad(target) then
-				notify{Title = "Auto-Load", Content = "Loaded config '" .. target .. "'", Type = "success", Duration = 2.4}
+		if State.autoload == true and fsOK and State.autoloadFile and isfile(cfgPath(State.autoloadFile)) then
+			if cfgLoad(State.autoloadFile) then
+				notify{Title = "Auto-Load", Content = "Loaded profile '" .. State.autoloadFile .. "'", Type = "success", Duration = 2.4}
 			end
 		end
-		Window:SafeLoop(12, function()
-			if State.autosave ~= false and fsOK then
-				pcall(cfgSave, "autosave")
-			end
-		end)
 	end)
 
 	----------------------------------------------------------------
@@ -2402,7 +2401,9 @@ function Library:CreateWindow(opts)
 	----------------------------------------------------------------
 	function Window:AddHome(hOpts)
 		hOpts = hOpts or {}
-		local page = addTab(hOpts.Name or "Home", hOpts.Icon or "home")
+		local hName = hOpts.Name or "Home"
+		if Tabs[hName] then return Pages[hName] end
+		local page = addTab(hName, hOpts.Icon or "home")
 		local sc = page.Scroller
 
 		-- Match tight website top/gap rhythm so everything fits cleanly above footer
@@ -3431,7 +3432,10 @@ function Library:CreateWindow(opts)
 	----------------------------------------------------------------
 	function Window:AddSettings(sOpts)
 		sOpts = sOpts or {}
-		local page = addTab(sOpts.Name or "Settings", sOpts.Icon or "settings")
+		local sName = sOpts.Name or "Settings"
+		if Tabs[sName] then return Pages[sName] end
+		local page = addTab(sName, sOpts.Icon or "settings")
+		if Tabs[sName] and Tabs[sName].btn then Tabs[sName].btn.LayoutOrder = 9999 end
 		local sc = page.Scroller
 
 		local pad = sc:FindFirstChildOfClass("UIPadding")
@@ -3587,7 +3591,7 @@ function Library:CreateWindow(opts)
 		local prBtn = new("TextButton", {Size = UDim2.fromOffset(112, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, Text = profiles[1], FontFace = sans(W_.Medium), TextSize = 10.5, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = prRow}, {round(6), stroke("line", 1, C.lineTr)})
 		mkBounce(prBtn)
 		prBtn.MouseButton1Click:Connect(function() pIdx = (pIdx % #profiles) + 1; prBtn.Text = profiles[pIdx] end)
-		mkToggleRow(cfgBody, 2, "Auto Load Profile", State.autoload ~= false, function(v) State.autoload = v; saveState() end)
+		mkToggleRow(cfgBody, 2, "Auto Load Profile", State.autoload == true, function(v) State.autoload = v; saveState() end)
 		local cBtns = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}),
 		})
@@ -3665,6 +3669,217 @@ function Library:CreateWindow(opts)
 		end)
 
 		return page
+	end
+
+	-- ============================================================
+	-- EMBEDDED CLASSIC SPLIT CINEMATIC LOADING SPLASH (Design 07)
+	-- Plays automatically on CreateWindow (opts.Loading ~= false)
+	-- ============================================================
+	local loaderObj
+	local finishLoadingReq = false
+	function Window:SetLoading(p, text)
+		if loaderObj then loaderObj.set(p, text) end
+	end
+	function Window:FinishLoading()
+		finishLoadingReq = true
+	end
+
+	if CFG.Loading then
+		Root.Visible = false
+		local lw, lh, lfoot = 540, 224, 34
+		local lAlive = true
+		local lTok = 1
+		local lRoot = new("Frame", {
+			Name = "ZenithLoaderRoot", Size = UDim2.fromOffset(lw, lh),
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 16),
+			BackgroundTransparency = 1, ZIndex = 490, Parent = Gui,
+		})
+		local camL = workspace.CurrentCamera
+		local vpL = camL and camL.ViewportSize or Vector2.new(1280, 720)
+		local baseLSc = math.clamp(math.min(vpL.X * 0.90 / lw, vpL.Y * 0.86 / lh, 1.05), 0.56, 1.05)
+		local lScale = new("UIScale", {Scale = baseLSc * 0.94, Parent = lRoot})
+
+		-- 3-layer rounded drop shadow
+		for _, sh in ipairs({{pad = 8, tr = 0.72}, {pad = 18, tr = 0.84}, {pad = 30, tr = 0.92}}) do
+			new("Frame", {
+				Size = UDim2.new(1, sh.pad, 1, sh.pad), AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, 0, 0.5, 6), BackgroundColor3 = rgb(0, 0, 0),
+				BackgroundTransparency = sh.tr, BorderSizePixel = 0, ZIndex = 489, Parent = lRoot,
+			}, {round(L.R_WIN + math.floor(sh.pad / 2))})
+		end
+
+		local lMain = new("Frame", {
+			Name = "LoaderMain", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 0.02, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 491, Parent = lRoot,
+		}, {round(L.R_WIN), new("UIGradient", {Rotation = 90, Color = ColorSequence.new(rgb(16, 18, 22), rgb(11, 13, 16))}), new("UIStroke", {Color = rgb(255, 255, 255), Transparency = 0.91, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border})})
+
+		-- Classic theme ambient FX (wash + sweeping beam + twinkling stars + micro-dust)
+		local lAmb = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 492, Parent = lMain}, {round(L.R_WIN)})
+		new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(210, 222, 240), BackgroundTransparency = 0, BorderSizePixel = 0, ZIndex = 492, Parent = lAmb}, {
+			round(L.R_WIN),
+			new("UIGradient", {Rotation = 90, Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.945), NumberSequenceKeypoint.new(0.4, 0.99), NumberSequenceKeypoint.new(1, 1)})}),
+		})
+		local lBeam = new("Frame", {
+			Size = UDim2.new(0, 150, 1.15, 0), Position = UDim2.new(-0.35, 0, -0.07, 0),
+			Rotation = 22, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.962,
+			BorderSizePixel = 0, ZIndex = 492, Parent = lAmb,
+		}, {new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(1, 1)})})})
+		task.spawn(function()
+			while lAlive and lBeam.Parent do
+				lBeam.Position = UDim2.new(-0.42, 0, -0.07, 0)
+				tweenE(lBeam, 4.8, {Position = UDim2.new(1.25, 0, -0.07, 0)}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+				task.wait(6.8)
+			end
+		end)
+		local lRng = Random.new()
+		if THEME_ASSETS.ClassicStar ~= "" then
+			local cols = {rgb(255, 255, 255), rgb(220, 232, 248), rgb(198, 212, 234)}
+			for si = 1, 7 do
+				local sz = (si % 3 == 0) and lRng:NextInteger(14, 18) or lRng:NextInteger(8, 12)
+				local star = new("ImageLabel", {
+					Size = UDim2.fromOffset(sz, sz), AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(lRng:NextNumber(0.06, 0.94), lRng:NextNumber(0.10, 0.84)),
+					BackgroundTransparency = 1, Image = THEME_ASSETS.ClassicStar,
+					ImageColor3 = cols[((si - 1) % #cols) + 1], ImageTransparency = lRng:NextNumber(0.55, 0.88),
+					ScaleType = Enum.ScaleType.Fit, ZIndex = 493, Parent = lAmb,
+				})
+				task.spawn(function()
+					local bright = true
+					while lAlive and star.Parent do
+						bright = not bright
+						local dur = lRng:NextNumber(1.1, 2.1)
+						tweenE(star, dur, {ImageTransparency = bright and lRng:NextNumber(0.28, 0.52) or lRng:NextNumber(0.80, 0.96), Rotation = bright and lRng:NextInteger(-16, 16) or lRng:NextInteger(-32, 32)}, Enum.EasingStyle.Sine)
+						task.wait(dur + lRng:NextNumber(0.1, 0.45))
+					end
+				end)
+			end
+		end
+		for _ = 1, 10 do
+			local sz = lRng:NextInteger(2, 3)
+			local mote = new("Frame", {
+				Size = UDim2.fromOffset(sz, sz), AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(lRng:NextNumber(0.05, 0.95), lRng:NextNumber(0.12, 0.95)),
+				BackgroundColor3 = rgb(230, 236, 246), BackgroundTransparency = lRng:NextNumber(0.64, 0.86),
+				BorderSizePixel = 0, ZIndex = 493, Parent = lAmb,
+			}, {round("full")})
+			task.spawn(function()
+				while lAlive and mote.Parent do
+					local sx, sy, ey, dur = lRng:NextNumber(0.05, 0.95), lRng:NextNumber(0.68, 0.96), lRng:NextNumber(0.08, 0.34), lRng:NextNumber(4.5, 8.2)
+					mote.Position = UDim2.fromScale(sx, sy)
+					mote.BackgroundTransparency = lRng:NextNumber(0.64, 0.86)
+					tweenE(mote, dur, {Position = UDim2.fromScale(sx + lRng:NextNumber(-0.04, 0.04), ey), BackgroundTransparency = 1}, Enum.EasingStyle.Sine)
+					task.wait(dur + lRng:NextNumber(0.2, 0.8))
+				end
+			end)
+		end
+
+		-- 1px top inset highlight
+		new("Frame", {Size = UDim2.new(1, -32, 0, 1), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.945, BorderSizePixel = 0, ZIndex = 500, Parent = lMain})
+
+		local lBodyH = lh - lfoot
+		-- Left inset brand card
+		local lLeft = new("Frame", {
+			Position = UDim2.fromOffset(14, 14), Size = UDim2.new(0, 174, 0, lBodyH - 28),
+			BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.975,
+			BorderSizePixel = 0, ZIndex = 494, Parent = lMain,
+		}, {round(L.R_CARD), new("UIStroke", {Color = rgb(255, 255, 255), Transparency = 0.935, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border})})
+
+		local lLogo = new("Frame", {Size = UDim2.fromOffset(29, 23), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(20, 28), BackgroundTransparency = 1, ZIndex = 496, Parent = lLeft})
+		new("Frame", {Size = UDim2.fromOffset(17.8, 3.2), Position = UDim2.fromOffset(1.15, 1.7), BackgroundColor3 = rgb(243, 244, 246), BorderSizePixel = 0, ZIndex = 496, Parent = lLogo}, {round("full")})
+		new("Frame", {Size = UDim2.fromOffset(23.5, 3.2), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(13.3, 11.0), Rotation = -43, BackgroundColor3 = rgb(243, 244, 246), BorderSizePixel = 0, ZIndex = 496, Parent = lLogo}, {round("full")})
+		new("Frame", {Size = UDim2.fromOffset(17.8, 3.2), Position = UDim2.fromOffset(7.6, 17.2), BackgroundColor3 = rgb(243, 244, 246), BorderSizePixel = 0, ZIndex = 496, Parent = lLogo}, {round("full")})
+
+		new("TextLabel", {Position = UDim2.fromOffset(20, 58), Size = UDim2.fromOffset(136, 44), BackgroundTransparency = 1, Text = "Zenith\nSoul Hub", FontFace = sans(W_.Bold), TextSize = 19, LineHeight = 1.04, TextColor3 = rgb(243, 244, 246), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 496, Parent = lLeft})
+		local lVer = new("Frame", {Position = UDim2.fromOffset(20, 114), Size = UDim2.fromOffset(66, 21), BackgroundColor3 = rgb(229, 231, 235), BorderSizePixel = 0, ZIndex = 496, Parent = lLeft}, {round("full")})
+		new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "v" .. tostring(Library.Version), FontFace = sans(W_.Bold), TextSize = 10.6, TextColor3 = rgb(11, 13, 16), ZIndex = 497, Parent = lVer})
+
+		-- Right progress area
+		local lRight = new("Frame", {Position = UDim2.fromOffset(206, 0), Size = UDim2.new(1, -220, 0, lBodyH), BackgroundTransparency = 1, ZIndex = 494, Parent = lMain})
+		new("TextLabel", {Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(220, 22), BackgroundTransparency = 1, Text = "Preparing Workspace", FontFace = sans(W_.Bold), TextSize = 15, TextColor3 = rgb(243, 244, 246), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 496, Parent = lRight})
+		local lPct = new("TextLabel", {Size = UDim2.fromOffset(56, 22), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, Text = "0%", FontFace = mono(W_.Bold), TextSize = 13, TextColor3 = rgb(229, 231, 235), TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 496, Parent = lRight})
+
+		local lBarBg = new("Frame", {Position = UDim2.fromOffset(0, 90), Size = UDim2.new(1, 0, 0, 7), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.56, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 495, Parent = lRight}, {round("full"), new("UIStroke", {Color = rgb(255, 255, 255), Transparency = 0.935, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border})})
+		local lBarFill = new("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = rgb(229, 231, 235), BorderSizePixel = 0, ZIndex = 496, Parent = lBarBg}, {round("full")})
+		local lBarShine = new("Frame", {Size = UDim2.new(0, 64, 1, 0), Position = UDim2.new(-0.3, 0, 0, 0), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 497, Parent = lBarBg}, {new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1)})})})
+		task.spawn(function()
+			while lAlive and lBarShine.Parent do
+				lBarShine.Position = UDim2.new(-0.3, 0, 0, 0)
+				tweenE(lBarShine, 1.25, {Position = UDim2.new(1.15, 0, 0, 0)}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+				task.wait(1.65)
+			end
+		end)
+
+		local lMsg = new("TextLabel", {Position = UDim2.fromOffset(0, 110), Size = UDim2.new(1, -92, 0, 18), BackgroundTransparency = 1, Text = "Initializing core engine...", FontFace = sans(W_.Regular), TextSize = 11.2, TextColor3 = rgb(158, 166, 179), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 496, Parent = lRight})
+		local lMod = new("TextLabel", {Size = UDim2.fromOffset(88, 18), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 110), BackgroundTransparency = 1, Text = "1 / 4 modules", FontFace = mono(W_.Medium), TextSize = 10.2, TextColor3 = rgb(97, 105, 118), TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 496, Parent = lRight})
+
+		local lFoot = new("Frame", {Size = UDim2.new(1, 0, 0, lfoot), AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 495, Parent = lMain})
+		new("Frame", {Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.93, BorderSizePixel = 0, ZIndex = 496, Parent = lFoot})
+		local lFDot = new("Frame", {Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 18, 0.5, 0), BackgroundColor3 = rgb(251, 191, 36), BorderSizePixel = 0, ZIndex = 496, Parent = lFoot}, {round("full")})
+		local lFLbl = new("TextLabel", {Position = UDim2.fromOffset(31, 0), Size = UDim2.new(1, -160, 1, 0), BackgroundTransparency = 1, Text = "Loading " .. tostring(CFG.Title) .. "...", FontFace = mono(W_.Medium), TextSize = 10.4, TextColor3 = rgb(158, 166, 179), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 496, Parent = lFoot})
+		new("TextLabel", {Size = UDim2.fromOffset(120, lfoot), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18, 0, 0), BackgroundTransparency = 1, Text = tostring(CFG.Brand), FontFace = sans(W_.Medium), TextSize = 10.4, TextColor3 = rgb(97, 105, 118), TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 496, Parent = lFoot})
+
+		tweenE(lRoot, 0.30, {Position = UDim2.fromScale(0.5, 0.5)}, Enum.EasingStyle.Quint)
+		tweenE(lScale, 0.34, {Scale = baseLSc}, Enum.EasingStyle.Back)
+
+		loaderObj = {
+			set = function(p, txt, modTxt)
+				p = math.clamp(tonumber(p) or 0, 0, 1)
+				tweenE(lBarFill, 0.32, {Size = UDim2.fromScale(p, 1)}, Enum.EasingStyle.Quint)
+				lPct.Text = tostring(math.floor(p * 100 + 0.5)) .. "%"
+				if txt then lMsg.Text = tostring(txt) end
+				if modTxt then lMod.Text = tostring(modTxt) end
+			end,
+			hide = function()
+				lAlive = false
+				lFDot.BackgroundColor3 = rgb(52, 211, 153)
+				lFLbl.Text = "Ready"
+				tweenE(lScale, 0.22, {Scale = baseLSc * 0.92}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+				tweenE(lRoot, 0.22, {Position = UDim2.new(0.5, 0, 0.5, -12)}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+				task.delay(0.24, function()
+					if lRoot and lRoot.Parent then lRoot:Destroy() end
+				end)
+			end,
+		}
+
+		task.spawn(function()
+			if CFG.LoadingManual then
+				while not finishLoadingReq and Gui.Parent do task.wait(0.05) end
+			else
+				local steps = CFG.LoadingSteps or {
+					"Initializing core engine...",
+					"Loading themes & decals...",
+					"Syncing interface...",
+					"Ready — Zenith Lite loaded!",
+				}
+				local stepWait = math.max(CFG.LoadingTime / math.max(#steps, 1), 0.22)
+				for idx, txt in ipairs(steps) do
+					if not Gui.Parent then return end
+					loaderObj.set(idx / #steps, txt, idx .. " / " .. #steps .. " modules")
+					task.wait(stepWait)
+				end
+			end
+			if not Gui.Parent then return end
+			loaderObj.set(1, "Ready — Zenith Lite loaded!")
+			task.wait(0.26)
+			loaderObj.hide()
+			task.wait(0.24)
+			if Gui.Parent then
+				foldOpen()
+			end
+		end)
+	end
+
+	-- Ready-made built-in tabs (Home first, Settings pinned rightmost)
+	-- Pass AutoHome = false / AutoSettings = false in CreateWindow to disable.
+	if CFG.AutoHome then
+		Window:AddHome(type(opts.HomeOpts) == "table" and opts.HomeOpts or nil)
+	end
+	if CFG.AutoSettings then
+		Window:AddSettings(type(opts.SettingsOpts) == "table" and opts.SettingsOpts or nil)
+	end
+	if CFG.AutoHome and Tabs[(type(opts.HomeOpts) == "table" and opts.HomeOpts.Name) or "Home"] then
+		selectTab((type(opts.HomeOpts) == "table" and opts.HomeOpts.Name) or "Home")
 	end
 
 	return Window
