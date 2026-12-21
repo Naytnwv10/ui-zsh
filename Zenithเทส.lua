@@ -56,7 +56,7 @@ local function getParent()
 	return LP:WaitForChild("PlayerGui")
 end
 
--- Lucide 48px sprite sheets (exact IDs from ZenithUI)
+-- Lucide 48px sprite sheets (exact IDs ◌ำfrom ZenithUI)
 local LUCIDE = {
 	["home"] = {16898613509, 820, 147}, ["users"] = {16898613869, 967, 98}, ["eye"] = {16898613353, 771, 563},
 	["bot"] = {16898612819, 869, 98}, ["sparkles"] = {16898613777, 918, 49}, ["swords"] = {16898613777, 967, 759},
@@ -304,7 +304,7 @@ function Library:CreateWindow(opts)
 		ToggleKey = opts.ToggleKey or Enum.KeyCode.RightControl,
 		AutoScale = (opts.AutoScale ~= false),
 		Scale = opts.Scale or 1,
-		FloatButton = (opts.FloatButton == true),
+		FloatButton = false,
 		Loading = (opts.Loading ~= false),
 		LoadingTime = tonumber(opts.LoadingTime) or 1.65,
 		LoadingSteps = opts.LoadingSteps,
@@ -619,7 +619,7 @@ function Library:CreateWindow(opts)
 			Ctrl[k].dot.ZIndex = 19
 			Ctrl[k].alt.ZIndex = 19
 			Ctrl[k].btn.ZIndex = 18
-			Ctrl[k].btn.Size = dots and UDim2.fromOffset(22, 34) or UDim2.fromOffset(26, 30)
+			Ctrl[k].btn.Size = dots and UDim2.fromOffset(24, 38) or UDim2.fromOffset(28, 34)
 			Ctrl[k].btn.Position = UDim2.new(1, -posMap[k], 0.5, 0)
 		end
 		Ctrl.gear.ZIndex = 18
@@ -1501,10 +1501,10 @@ function Library:CreateWindow(opts)
 	-- PILL / SHADE / FOLD
 	----------------------------------------------------------------
 	local Pill = new("TextButton", {
-		Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X,
-		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8),
-		BackgroundColor3 = rgb(16, 18, 22), BackgroundTransparency = 0.2, Text = "", AutoButtonColor = false,
-		BorderSizePixel = 0, Visible = false, Parent = Gui,
+		Name = "ZenithPill", Size = UDim2.new(0, 0, 0, 32), AutomaticSize = Enum.AutomaticSize.X,
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 56),
+		BackgroundColor3 = rgb(16, 18, 22), BackgroundTransparency = 0.14, Text = "", AutoButtonColor = false,
+		BorderSizePixel = 0, Visible = false, ZIndex = 400, Active = true, Parent = Gui,
 	}, {
 		round("full"), stroke("tabLine", 1, 0.86),
 		new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 14)}),
@@ -1519,8 +1519,9 @@ function Library:CreateWindow(opts)
 	local function pillShow(v)
 		if v then
 			Pill.Visible = true
-			Pill.Position = UDim2.new(0.5, 0, 0, -6)
-			tweenE(Pill, 0.28, {Position = UDim2.new(0.5, 0, 0, 10)}, Enum.EasingStyle.Quint)
+			Pill.ZIndex = 400
+			Pill.Position = UDim2.new(0.5, 0, 0, 36)
+			tweenE(Pill, 0.26, {Position = UDim2.new(0.5, 0, 0, 58)}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		else Pill.Visible = false end
 	end
 
@@ -1553,18 +1554,27 @@ function Library:CreateWindow(opts)
 		if instant then
 			for k, val in pairs(gm) do Main[k] = val end
 			for k, val in pairs(gi) do Inner[k] = val end
-			AmbientLayer.Visible = not v
-			OuterDecoLayer.Visible = not v
+			NavHolder.Visible = not v
+			Content.Visible = not v
+			Footer.Visible = not v
+			AmbientLayer.Visible = (not v and ambientOn)
+			OuterDecoLayer.Visible = (not v and ambientOn)
 			ResizeGrip.Visible = not v
 		else
 			if v then
+				NavHolder.Visible = false
+				Content.Visible = false
+				Footer.Visible = false
 				OuterDecoLayer.Visible = false
 				AmbientLayer.Visible = false
 				ResizeGrip.Visible = false
-				table.insert(_shadeTweens, tweenE(Main, 0.30, gm, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut))
-				table.insert(_shadeTweens, tweenE(Inner, 0.30, gi, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut))
+				table.insert(_shadeTweens, tweenE(Main, 0.28, gm, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut))
+				table.insert(_shadeTweens, tweenE(Inner, 0.28, gi, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut))
 				if outerShadeSc and outerShadeSc.Parent then outerShadeSc.Scale = 0.01 end
 			else
+				NavHolder.Visible = true
+				Content.Visible = true
+				Footer.Visible = true
 				AmbientLayer.Visible = ambientOn
 				OuterDecoLayer.Visible = ambientOn
 				ResizeGrip.Visible = true
@@ -1635,22 +1645,43 @@ function Library:CreateWindow(opts)
 		folding = false
 	end
 
-	Pill.MouseButton1Click:Connect(function() task.spawn(foldOpen) end)
-	Ctrl.shade.btn.Activated:Connect(function()
-		folding = false
-		setShade(not shaded)
-	end)
-	Ctrl.min.btn.Activated:Connect(function()
-		folding = false
-		task.spawn(foldClose, true)
-	end)
-	Ctrl.close.btn.Activated:Connect(function()
-		folding = false
-		task.spawn(function()
-			foldClose(false)
-			if Gui and Gui.Parent then Gui:Destroy() end
+	do
+		local _pillCd = 0
+		local function onPillTap()
+			local now = os.clock()
+			if _pillCd > now then return end
+			_pillCd = now + 0.18
+			folding = false
+			shaded = false
+			task.spawn(foldOpen)
+		end
+		Pill.Activated:Connect(onPillTap)
+		Pill.MouseButton1Click:Connect(onPillTap)
+	end
+	local dragging, start, startPos
+	do
+		local _ctrlCd = {}
+		local function bindCtrl(btn, key, fn)
+			local function fire()
+				local now = os.clock()
+				if (_ctrlCd[key] or 0) > now then return end
+				_ctrlCd[key] = now + 0.18
+				dragging = false
+				folding = false
+				fn()
+			end
+			btn.Activated:Connect(fire)
+			btn.MouseButton1Click:Connect(fire)
+		end
+		bindCtrl(Ctrl.shade.btn, "shade", function() setShade(not shaded) end)
+		bindCtrl(Ctrl.min.btn, "min", function() task.spawn(foldClose, true) end)
+		bindCtrl(Ctrl.close.btn, "close", function()
+			task.spawn(function()
+				foldClose(false)
+				if Gui and Gui.Parent then Gui:Destroy() end
+			end)
 		end)
-	end)
+	end
 	bind(UIS.InputBegan, function(i, gp)
 		if gp or i.UserInputType ~= Enum.UserInputType.Keyboard or i.KeyCode ~= CFG.ToggleKey then return end
 		if Root.Visible then task.spawn(foldClose, false) else task.spawn(foldOpen) end
@@ -1717,8 +1748,12 @@ function Library:CreateWindow(opts)
 	end
 
 	do
-		local dragging, start, startPos
-		bind(Top.InputBegan, function(i) if isPress(i) and not resizing then dragging, start, startPos = true, i.Position, Root.Position end end)
+		bind(Top.InputBegan, function(i)
+			if not (isPress(i) and not resizing) then return end
+			local relX = i.Position.X - Top.AbsolutePosition.X
+			if relX > Top.AbsoluteSize.X - 140 * math.max(Scale.Scale, 0.5) then return end
+			dragging, start, startPos = true, i.Position, Root.Position
+		end)
 		bind(UIS.InputEnded, function(i) if isPress(i) then dragging = false end end)
 		bind(UIS.InputChanged, function(i)
 			if dragging and not resizing and isMove(i) then
@@ -2804,6 +2839,45 @@ function Library:CreateWindow(opts)
 			step("TextScale095", function() setTextScale(0.95) end); task.wait(0.06)
 			step("LangTH", function() setLanguage("th") end); task.wait(0.06)
 			step("LangEN", function() setLanguage("en") end); task.wait(0.06)
+			-- 4b. Rapid tab switching across every tab
+			local tabList = {}
+			for tn in pairs(Tabs) do table.insert(tabList, tn) end
+			for _, tn in ipairs(tabList) do
+				if not Gui.Parent then break end
+				step("Tab:" .. tn, function() selectTab(tn) end)
+				task.wait(0.06)
+			end
+			-- 4c. Rapid 4-corner dragging & center restore
+			local origRootPos = Root.Position
+			local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+			for idx, pt in ipairs({
+				Vector2.new(vp.X * 0.22, vp.Y * 0.28),
+				Vector2.new(vp.X * 0.78, vp.Y * 0.28),
+				Vector2.new(vp.X * 0.78, vp.Y * 0.72),
+				Vector2.new(vp.X * 0.22, vp.Y * 0.72),
+				Vector2.new(vp.X * 0.50, vp.Y * 0.50),
+			}) do
+				step("DragCorner" .. idx, function()
+					Root.Position = UDim2.fromOffset(pt.X, pt.Y)
+				end)
+				task.wait(0.06)
+			end
+			Root.Position = origRootPos
+			-- 4d. Verify Shade actually hides Content & Yellow Minimize shows Pill
+			step("ShadeCheckDown", function()
+				setShade(true, true)
+				if Content.Visible then error("Content still visible when shaded") end
+			end)
+			step("ShadeCheckUp", function()
+				setShade(false, true)
+				if not Content.Visible then error("Content hidden after unshade") end
+			end)
+			step("PillCheck", function()
+				folding = false; foldClose(true)
+				if not Pill.Visible then error("Pill did not appear") end
+				folding = false; foldOpen()
+				if not Root.Visible then error("Root did not reopen from Pill") end
+			end)
 			-- 5. Toast FIFO Queue (fire 6 rapid toasts -> max 4 visible)
 			step("ToastQueue6", function()
 				for k = 1, 6 do
