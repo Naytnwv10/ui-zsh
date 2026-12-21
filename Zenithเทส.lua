@@ -343,6 +343,8 @@ function Library:CreateWindow(opts)
 					if type(a.autoloadFile) == "string" and a.autoloadFile ~= "" then State.autoloadFile = a.autoloadFile end
 					if type(a.knownConfigs) == "table" then State.knownConfigs = a.knownConfigs end
 					if type(a.activeConfig) == "string" and a.activeConfig ~= "" then State.activeConfig = a.activeConfig end
+					if a.language == "th" or a.language == "en" then State.language = a.language end
+					if type(a.autoHideOnRun) == "boolean" then State.autoHideOnRun = a.autoHideOnRun end
 				end
 			end
 		end)
@@ -355,6 +357,8 @@ function Library:CreateWindow(opts)
 				autoloadFile = State.autoloadFile,
 				knownConfigs = type(State.knownConfigs) == "table" and State.knownConfigs or {},
 				activeConfig = State.activeConfig,
+				language = State.language,
+				autoHideOnRun = (State.autoHideOnRun == true),
 			}))
 		end)
 		if opts.PersistState == false then return end
@@ -363,14 +367,7 @@ function Library:CreateWindow(opts)
 	local autoSaveHook = nil
 	local autoSaveDirty = false
 	local function scheduleAutoSave()
-		if autoSaveDirty or not fsOK then return end
-		autoSaveDirty = true
-		task.delay(0.6, function()
-			autoSaveDirty = false
-			if type(autoSaveHook) == "function" then
-				pcall(autoSaveHook)
-			end
-		end)
+		-- Disabled by user preference: manual Save button only
 	end
 	-- Always prefer the player's explicitly saved Settings over script defaults
 	if type(State.theme) == "string" and THEMES[State.theme] then
@@ -385,7 +382,7 @@ function Library:CreateWindow(opts)
 	if type(State.glass) == "number" then
 		CFG.Glass = math.clamp(State.glass, 0, 0.75)
 	end
-	local autoHideOnRun = false
+	local autoHideOnRun = (State.autoHideOnRun == true) or (State.autoHideOnRun == nil and opts.AutoHideOnRun == true)
 
 	local C = {}
 	local ThemeName = THEMES[CFG.Theme] and CFG.Theme or "Classic"
@@ -2025,17 +2022,25 @@ function Library:CreateWindow(opts)
 	local I18N_TH = {
 		["Home"] = "หน้าหลัก",
 		["Settings"] = "ตั้งค่า",
+		["Players"] = "ผู้เล่น",
+		["Online roster in this server"] = "รายชื่อผู้เล่นในเซิร์ฟเวอร์นี้",
+		["No player selected"] = "ยังไม่ได้เลือกผู้เล่น",
+		["No other players in server"] = "ไม่มีผู้เล่นอื่นในเซิร์ฟเวอร์",
+		["Themes, interface style & configuration"] = "ธีม รูปแบบหน้าตา และการตั้งค่า",
 		["Search..."] = "ค้นหา...",
 		["Theme"] = "ธีม",
+		["Themes"] = "ธีม",
 		["Interface"] = "หน้าตา UI",
 		["Configuration"] = "การตั้งค่า",
 		["Utilities"] = "เครื่องมือ",
+		["Quick Actions"] = "คำสั่งด่วน",
 		["Top Style"] = "สไตล์ปุ่มบน",
 		["Show Tab Names"] = "แสดงชื่อแท็บ",
 		["Ambient Effects"] = "เอฟเฟกต์พื้นหลัง",
 		["Text Size"] = "ขนาดตัวอักษร",
 		["Language"] = "ภาษา",
 		["Auto Hide on Run"] = "ซ่อน UI อัตโนมัติ",
+		["Auto Hide (Yellow Button)"] = "ซ่อนอัตโนมัติ (ปุ่มเหลือง)",
 		["Profile"] = "โปรไฟล์",
 		["Auto Load Profile"] = "โหลดโปรไฟล์อัตโนมัติ",
 		["Save"] = "บันทึก",
@@ -2043,6 +2048,13 @@ function Library:CreateWindow(opts)
 		["Copy ZUI1 Code"] = "คัดลอกโค้ด",
 		["Delete Profile"] = "ลบโปรไฟล์",
 		["Ready to play"] = "พร้อมใช้งาน",
+		["Anti-AFK"] = "กันหลุด (Anti-AFK)",
+		["Auto-Rejoin"] = "เข้าเซิร์ฟใหม่อัตโนมัติ",
+		["FPS Boost"] = "เพิ่ม FPS",
+		["‹  Prev Tab"] = "‹  แท็บก่อนหน้า",
+		["Next Tab  ›"] = "แท็บถัดไป  ›",
+		["Test Notification"] = "ทดสอบแจ้งเตือน",
+		["Auto"] = "อัตโนมัติ",
 	}
 	local I18N_EN = {}
 	for en, th in pairs(I18N_TH) do I18N_EN[th] = en end
@@ -2074,7 +2086,10 @@ function Library:CreateWindow(opts)
 	Gui.DescendantAdded:Connect(function(d)
 		if isTextObj(d) then
 			task.defer(function()
-				if d.Parent then applyTextScaleTo(d) end
+				if d.Parent then
+					applyTextScaleTo(d)
+					applyLanguageToObj(d)
+				end
 			end)
 		end
 	end)
@@ -2920,7 +2935,9 @@ function Library:CreateWindow(opts)
 		applyTextScaleAll()
 		if lang == "th" then applyLanguageAll() end
 		runAutoLoad()
-		-- Never auto-close on startup (use yellow button to minimize to faded Pill)
+		if autoHideOnRun then
+			tryAutoHideYellow()
+		end
 	end)
 
 	----------------------------------------------------------------
@@ -4204,21 +4221,8 @@ function Library:CreateWindow(opts)
 		local confirmDelOne = false
 		local confirmDelAll = false
 
-		-- Auto-save active file periodically after startup & autoload settle
-		autoSaveHook = function()
-			if not unloaded and Gui.Parent and activeProfile and fsOK and (os.clock() - winCreatedAt > 4.0) then
-				cfgSave(activeProfile, "")
-			end
-		end
-		task.spawn(function()
-			task.wait(4.5)
-			while not unloaded and Gui.Parent do
-				if activeProfile and fsOK then
-					pcall(cfgSave, activeProfile, "")
-				end
-				task.wait(3.0)
-			end
-		end)
+		-- Manual save only: never auto-overwrite the active config on toggle/timer changes
+		autoSaveHook = nil
 
 		-- Row 1: Name input + separate Create button
 		local createRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody})
