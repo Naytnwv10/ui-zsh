@@ -1492,22 +1492,35 @@ function Library:CreateWindow(opts)
 	----------------------------------------------------------------
 	-- PILL / SHADE / FOLD
 	----------------------------------------------------------------
+	local PillStroke = stroke("tabLine", 1, 0.90)
 	local Pill = new("TextButton", {
 		Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X,
 		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8),
-		BackgroundColor3 = rgb(16, 18, 22), BackgroundTransparency = 0.2, Text = "", AutoButtonColor = false,
+		BackgroundColor3 = rgb(16, 18, 22), BackgroundTransparency = 0.44, Text = "", AutoButtonColor = false,
 		BorderSizePixel = 0, Visible = false, Parent = Gui,
 	}, {
-		round("full"), stroke("tabLine", 1, 0.86),
+		round("full"), PillStroke,
 		new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 14)}),
 		new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7), VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder}),
 	})
-	new("Frame", {LayoutOrder = 1, Size = UDim2.fromOffset(7, 7), Bg = "accent", BorderSizePixel = 0, Parent = Pill}, {round("full")})
-	new("TextLabel", {
+	local PillDot = new("Frame", {LayoutOrder = 1, Size = UDim2.fromOffset(7, 7), Bg = "accent", BackgroundTransparency = 0.30, BorderSizePixel = 0, Parent = Pill}, {round("full")})
+	local PillLbl = new("TextLabel", {
 		LayoutOrder = 2, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
 		BackgroundTransparency = 1, Text = CFG.Title .. " " .. CFG.Badge, FontFace = sans(W_.SemiBold), TextSize = 12,
-		Tx = "text", Parent = Pill,
+		Tx = "text", TextTransparency = 0.30, Parent = Pill,
 	})
+	Pill.MouseEnter:Connect(function()
+		tween(Pill, 0.14, {BackgroundTransparency = 0.20})
+		tween(PillDot, 0.14, {BackgroundTransparency = 0})
+		tween(PillLbl, 0.14, {TextTransparency = 0})
+		tween(PillStroke, 0.14, {Transparency = 0.80})
+	end)
+	Pill.MouseLeave:Connect(function()
+		tween(Pill, 0.14, {BackgroundTransparency = 0.44})
+		tween(PillDot, 0.14, {BackgroundTransparency = 0.30})
+		tween(PillLbl, 0.14, {TextTransparency = 0.30})
+		tween(PillStroke, 0.14, {Transparency = 0.90})
+	end)
 	local function pillShow(v)
 		if v then
 			Pill.Visible = true
@@ -2333,6 +2346,7 @@ function Library:CreateWindow(opts)
 	-- Ported from ZenithUI + upgraded with SafeLoop & OnUnload
 	-- ============================================================
 	local flags, flagObjs = {}, {}
+	local pendingLoadedFlags = {}
 	local unloadCallbacks, trackedConns = {}, {}
 	local unloaded = false
 
@@ -2344,6 +2358,11 @@ function Library:CreateWindow(opts)
 		if not flagName or flagName == "" then return end
 		flags[flagName] = {get = getFn, set = setFn}
 		flagObjs[flagName] = obj
+		if pendingLoadedFlags[flagName] ~= nil and type(setFn) == "function" then
+			local v = pendingLoadedFlags[flagName]
+			pendingLoadedFlags[flagName] = nil
+			task.defer(function() pcall(setFn, v) end)
+		end
 	end
 	Window.RegisterFlag = registerFlag
 
@@ -2471,9 +2490,14 @@ function Library:CreateWindow(opts)
 			if type(data.__meta.showTabNames) == "boolean" then State.showTabNames = data.__meta.showTabNames end
 			for _, fn in ipairs(reg) do pcall(fn, true) end
 		end
+		table.clear(pendingLoadedFlags)
 		for k, v in pairs(data) do
-			if k ~= "__meta" and flags[k] then
-				pcall(flags[k].set, v)
+			if k ~= "__meta" then
+				if flags[k] then
+					pcall(flags[k].set, v)
+				else
+					pendingLoadedFlags[k] = v
+				end
 			end
 		end
 		State.activeConfig = name
@@ -4049,7 +4073,7 @@ function Library:CreateWindow(opts)
 			return out
 		end
 		local profiles = collectProfiles()
-		local activeProfile = (State.autoloadFile and isfile and fsOK and isfile(cfgPath(State.autoloadFile))) and State.autoloadFile or profiles[1]
+		local activeProfile = (State.autoload == true and State.autoloadFile and isfile and fsOK and isfile(cfgPath(State.autoloadFile))) and State.autoloadFile or nil
 		local confirmDelAll = false
 		local confirmDelOne = false
 
@@ -4136,7 +4160,7 @@ function Library:CreateWindow(opts)
 			for _, nm in ipairs(profiles) do
 				if nm == activeProfile then stillExists = true; break end
 			end
-			if not stillExists then activeProfile = profiles[1] end
+			if not stillExists then activeProfile = nil end
 
 			local isAutoActive = (State.autoload == true and State.autoloadFile and State.autoloadFile ~= "")
 			if isAutoActive then
