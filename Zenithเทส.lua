@@ -1,6 +1,6 @@
 --[[
-	Zenith Lite UI Library v2.2 — Exact 1:1 Pixel Port of zenith_altemis_v3.html
-	Built on ZenithUI v1.3.0 architecture (Root > Main > Inner + ZIndex 100 Border + glowRings)
+	Zenith Lite UI Library — Exact 1:1 Pixel Port of zenith_altemis_v3.html
+	Built on ZenithUI architecture (Root > Main > Inner + ZIndex 100 Border + glowRings)
 	Every hex color, alpha, radius, height, padding & ratio matched directly to the website CSS.
 ]]
 
@@ -56,7 +56,7 @@ local function getParent()
 	return LP:WaitForChild("PlayerGui")
 end
 
--- Lucide 48px sprite sheets (exact IDs from ZenithUI v1.3.0)
+-- Lucide 48px sprite sheets (exact IDs from ZenithUI)
 local LUCIDE = {
 	["home"] = {16898613509, 820, 147}, ["users"] = {16898613869, 967, 98}, ["eye"] = {16898613353, 771, 563},
 	["bot"] = {16898612819, 869, 98}, ["sparkles"] = {16898613777, 918, 49}, ["swords"] = {16898613777, 967, 759},
@@ -173,7 +173,7 @@ local THEME_META = {
 }
 local THEME_ORDER = {"Classic", "Halloween", "Christmas", "Hacker", "Xianxia"}
 
-local Library = {Version = "2.4.0", Themes = THEMES, ThemeMeta = THEME_META, ThemeOrder = THEME_ORDER, Assets = THEME_ASSETS, Icons = LUCIDE, _Locked = false, _AuthSecret = nil, _AuthValidator = nil}
+local Library = {Themes = THEMES, ThemeMeta = THEME_META, ThemeOrder = THEME_ORDER, Assets = THEME_ASSETS, Icons = LUCIDE, _Locked = false, _AuthSecret = nil, _AuthValidator = nil}
 function Library.Lock(secretOrValidator)
 	Library._Locked = true
 	if type(secretOrValidator) == "function" then
@@ -213,7 +213,7 @@ function Library.CopyText(t)
 	return false
 end
 
--- Config share codes: "ZUI1:" + Base64(JSON) (100% compatible with ZenithUI v1.3.0)
+-- Config share codes: "ZUI1:" + Base64(JSON) (100% compatible with ZenithUI)
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local B64IDX = {}
 for i = 1, 64 do B64IDX[B64:sub(i, i)] = i - 1 end
@@ -357,15 +357,18 @@ function Library:CreateWindow(opts)
 		if opts.PersistState == false or not fsOK then return end
 		pcall(function() writefile(STATE_FILE, HttpService:JSONEncode(State)) end)
 	end
-	-- Restore saved theme / UI style if user didn't hard-lock them
-	if not opts.Theme and type(State.theme) == "string" and THEMES[State.theme] then
+	-- Always prefer the player's explicitly saved Settings over script defaults
+	if type(State.theme) == "string" and THEMES[State.theme] then
 		CFG.Theme = State.theme
 	end
-	if not opts.UIStyle and (State.uiStyle == "Studio" or State.uiStyle == "Icons") then
+	if State.uiStyle == "Studio" or State.uiStyle == "Icons" then
 		CFG.UIStyle = State.uiStyle
 	end
-	if opts.ShowTabNames == nil and type(State.showTabNames) == "boolean" then
+	if type(State.showTabNames) == "boolean" then
 		CFG.ShowTabNames = State.showTabNames
+	end
+	if type(State.glass) == "number" then
+		CFG.Glass = math.clamp(State.glass, 0, 0.75)
 	end
 
 	local C = {}
@@ -978,7 +981,7 @@ function Library:CreateWindow(opts)
 	----------------------------------------------------------------
 	-- AMBIENT THEME EFFECTS + THEME SWITCHER
 	----------------------------------------------------------------
-	local ambientOn = true
+	local ambientOn = (State.ambientOn == nil) and true or (State.ambientOn == true)
 	local activeThemeName = CFG.Theme or "Classic"
 	local AmbientLayer = new("Frame", {
 		Name = "AmbientLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
@@ -1517,6 +1520,7 @@ function Library:CreateWindow(opts)
 	local shaded = false
 	local SHADE_OFF = (L.H - L.TOP) / 2
 	local outerShadeSc
+	local _shadeTweens, _shadeTok = {}, 0
 	local function setShade(v, instant)
 		if shaded == v then return end
 		shaded = v
@@ -1534,7 +1538,12 @@ function Library:CreateWindow(opts)
 		end
 		local gm = {Size = v and UDim2.new(1, 0, 0, L.TOP) or UDim2.fromScale(1, 1), Position = UDim2.new(0.5, 0, 0.5, v and -SHADE_OFF or 0)}
 		local gi = {Position = UDim2.new(0.5, 0, 0.5, v and SHADE_OFF or 0)}
-		local ambSc = AmbientLayer:FindFirstChild("AmbShadeFade")
+		if _shadeTweens then
+			for _, tw in ipairs(_shadeTweens) do pcall(function() tw:Cancel() end) end
+		end
+		_shadeTweens = {}
+		_shadeTok = (_shadeTok or 0) + 1
+		local myTok = _shadeTok
 		if instant then
 			for k, val in pairs(gm) do Main[k] = val end
 			for k, val in pairs(gi) do Inner[k] = val end
@@ -1543,11 +1552,11 @@ function Library:CreateWindow(opts)
 			ResizeGrip.Visible = not v
 		else
 			if v then
-				tweenE(Main, 0.30, gm, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-				tweenE(Inner, 0.30, gi, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-				if outerShadeSc then tweenE(outerShadeSc, 0.18, {Scale = 0.01}, Enum.EasingStyle.Back, Enum.EasingDirection.In) end
+				table.insert(_shadeTweens, tweenE(Main, 0.30, gm, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut))
+				table.insert(_shadeTweens, tweenE(Inner, 0.30, gi, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut))
+				if outerShadeSc then table.insert(_shadeTweens, tweenE(outerShadeSc, 0.18, {Scale = 0.01}, Enum.EasingStyle.Back, Enum.EasingDirection.In)) end
 				task.delay(0.18, function()
-					if shaded and Gui.Parent then
+					if _shadeTok == myTok and shaded and Gui.Parent then
 						OuterDecoLayer.Visible = false
 						AmbientLayer.Visible = false
 						ResizeGrip.Visible = false
@@ -1558,10 +1567,10 @@ function Library:CreateWindow(opts)
 				OuterDecoLayer.Visible = true
 				ResizeGrip.Visible = true
 				if outerShadeSc then outerShadeSc.Scale = 0.01 end
-				tweenE(Main, 0.38, gm, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-				tweenE(Inner, 0.38, gi, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+				table.insert(_shadeTweens, tweenE(Main, 0.38, gm, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
+				table.insert(_shadeTweens, tweenE(Inner, 0.38, gi, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
 				task.delay(0.08, function()
-					if not shaded and Gui.Parent and outerShadeSc then
+					if _shadeTok == myTok and not shaded and Gui.Parent and outerShadeSc then
 						tweenE(outerShadeSc, 0.30, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 					end
 				end)
@@ -1575,7 +1584,9 @@ function Library:CreateWindow(opts)
 	local function foldClose(toPill)
 		if folding or not Root.Visible then return end
 		folding = true
-		if shaded then setShade(false, true) end
+		setShade(false, true)
+		Inner.Position = UDim2.fromScale(0.5, 0.5)
+		Main.Size = UDim2.fromScale(1, 1)
 		ringsVisible(false)
 		tweenE(outerSc, 0.16, {Scale = 0.85}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		tweenE(winOpenSc, 0.18, {Scale = 0.93}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
@@ -1584,6 +1595,7 @@ function Library:CreateWindow(opts)
 		Root.Visible = false
 		OuterDecoLayer.Visible = false
 		Main.Position = UDim2.fromScale(0.5, 0.5)
+		Inner.Position = UDim2.fromScale(0.5, 0.5)
 		winOpenSc.Scale = 1
 		if toPill then pillShow(true) end
 		folding = false
@@ -1592,8 +1604,16 @@ function Library:CreateWindow(opts)
 		if folding or Root.Visible then return end
 		folding = true
 		pillShow(false)
+		if _shadeTweens then
+			for _, tw in ipairs(_shadeTweens) do pcall(function() tw:Cancel() end) end
+		end
+		shaded = false
+		_shadeTok = (_shadeTok or 0) + 1
 		Main.Size = UDim2.fromScale(1, 1)
 		Main.Position = UDim2.new(0.5, 0, 0.5, 18)
+		Inner.Position = UDim2.fromScale(0.5, 0.5)
+		AmbientLayer.Visible = true
+		ResizeGrip.Visible = true
 		winOpenSc.Scale = 0.93
 		OuterDecoLayer.Visible = true
 		outerSc.Scale = 0.85
@@ -1605,7 +1625,9 @@ function Library:CreateWindow(opts)
 				tweenE(outerSc, 0.32, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 			end
 		end)
-		t:Play(); t.Completed:Wait()
+		t:Play()
+		task.wait(0.34)
+		Inner.Position = UDim2.fromScale(0.5, 0.5)
 		ringsVisible(true)
 		folding = false
 	end
@@ -1721,7 +1743,9 @@ function Library:CreateWindow(opts)
 	end
 
 	Root.Visible = false
-	task.spawn(foldOpen)
+	if not CFG.Loading then
+		task.spawn(foldOpen)
+	end
 
 
 	----------------------------------------------------------------
@@ -2288,11 +2312,12 @@ function Library:CreateWindow(opts)
 
 	-- ============================================================
 	-- PRODUCTION BACKEND (Flags, Configs, Share Codes, Lifecycle)
-	-- Ported from ZenithUI v1.3.0 + upgraded with SafeLoop & OnUnload
+	-- Ported from ZenithUI + upgraded with SafeLoop & OnUnload
 	-- ============================================================
 	local flags, flagObjs = {}, {}
 	local unloadCallbacks, trackedConns = {}, {}
 	local unloaded = false
+	local autoHideOnRun = (State.autoHideOnRun == true) or (State.autoHideOnRun == nil and opts.AutoHideOnRun == true)
 
 	Window.Flags = flagObjs
 	Window.Config = CFG
@@ -2395,6 +2420,10 @@ function Library:CreateWindow(opts)
 			uiStyle = uiStyle,
 			showTabNames = showTabNames,
 			glass = Glass,
+			ambientOn = ambientOn,
+			textScale = textScale,
+			language = lang,
+			autoHideOnRun = autoHideOnRun,
 			description = cleanDesc,
 		}
 		local ok, json = pcall(function() return HttpService:JSONEncode(data) end)
@@ -2415,7 +2444,15 @@ function Library:CreateWindow(opts)
 			if data.__meta.theme and THEMES[data.__meta.theme] then setTheme(data.__meta.theme) end
 			if data.__meta.uiStyle then applyStyle(data.__meta.uiStyle) end
 			if type(data.__meta.showTabNames) == "boolean" then showTabNames = data.__meta.showTabNames; layoutTabs() end
-			if type(data.__meta.glass) == "number" then Glass = math.clamp(data.__meta.glass, 0, 0.75); derive(); for _, fn in ipairs(reg) do pcall(fn, true) end end
+			if type(data.__meta.glass) == "number" then Glass = math.clamp(data.__meta.glass, 0, 0.75); State.glass = Glass; derive(); for _, fn in ipairs(reg) do pcall(fn, true) end end
+			if type(data.__meta.ambientOn) == "boolean" then ambientOn = data.__meta.ambientOn; State.ambientOn = ambientOn; rebuildAmbient(ThemeName) end
+			if type(data.__meta.textScale) == "number" then setTextScale(data.__meta.textScale) end
+			if type(data.__meta.language) == "string" then setLanguage(data.__meta.language) end
+			if type(data.__meta.autoHideOnRun) == "boolean" then autoHideOnRun = data.__meta.autoHideOnRun; State.autoHideOnRun = autoHideOnRun end
+			if data.__meta.theme and THEMES[data.__meta.theme] then State.theme = data.__meta.theme end
+			if data.__meta.uiStyle then State.uiStyle = data.__meta.uiStyle end
+			if type(data.__meta.showTabNames) == "boolean" then State.showTabNames = data.__meta.showTabNames end
+			for _, fn in ipairs(reg) do pcall(fn, true) end
 		end
 		for k, v in pairs(data) do
 			if k ~= "__meta" and flags[k] then
@@ -2547,7 +2584,7 @@ function Library:CreateWindow(opts)
 	end)
 	_env.__ZenithLiteActive[GUI_NAME] = Window
 
-	-- Standard Window API + ZenithUI v1.3.0 aliases
+	-- Standard Window API + ZenithUI aliases
 	function Window:Select(name) selectTab(name) end
 	function Window:Show() task.spawn(foldOpen) end
 	function Window:Hide() task.spawn(foldClose, false) end
@@ -2567,7 +2604,6 @@ function Library:CreateWindow(opts)
 	function Window:OnLanguageChanged(fn)
 		if type(fn) == "function" then table.insert(langCallbacks, fn) end
 	end
-	local autoHideOnRun = (State.autoHideOnRun == true) or (State.autoHideOnRun == nil and opts.AutoHideOnRun == true)
 	function Window:SetAutoHide(v)
 		autoHideOnRun = v and true or false
 		State.autoHideOnRun = autoHideOnRun
@@ -3839,27 +3875,39 @@ function Library:CreateWindow(opts)
 			{name = "Xianxia", dot = rgb(232, 198, 117)},
 		}
 		local thBtns = {}
-		local function paintThemeCards()
+		local function paintThemeCards(instant)
+			local cur = ThemeName or activeThemeName
 			for tn, rec in pairs(thBtns) do
-				local on = (activeThemeName == tn)
-				tween(rec.b, 0.18, {BackgroundTransparency = on and 0.90 or C.rowTr})
-				tween(rec.st, 0.18, {Color = on and rec.dot or C.line, Transparency = on and 0.45 or C.lineTr})
+				local on = (cur == tn)
+				local bgTr = on and 0.86 or C.rowTr
+				local stCol = on and rec.dot or C.line
+				local stTr = on and 0.35 or C.lineTr
+				if instant then
+					rec.b.BackgroundTransparency = bgTr
+					rec.st.Color = stCol
+					rec.st.Transparency = stTr
+				else
+					tween(rec.b, 0.18, {BackgroundTransparency = bgTr})
+					tween(rec.st, 0.18, {Color = stCol, Transparency = stTr})
+				end
 			end
 		end
 		for i, td in ipairs(themeDefs) do
 			local b = new("TextButton", {LayoutOrder = i, Bg = "row", Tr = "rowTr", Text = "", AutoButtonColor = false, BorderSizePixel = 0, Parent = thGrid}, {round(8)})
-			local st = stroke("line", 1, C.lineTr); st.Parent = b
+			-- Raw UIStroke so global themed("line") never overwrites active theme border highlight!
+			local st = new("UIStroke", {Color = C.line, Thickness = 1, Transparency = C.lineTr, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = b})
 			new("Frame", {Size = UDim2.fromOffset(10, 10), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), BackgroundColor3 = td.dot, BorderSizePixel = 0, Parent = b}, {round("full")})
 			T{p = b, t = td.name, f = sans(W_.SemiBold), s = 11.2, c = "text", pos = UDim2.fromOffset(27, 0), sz = UDim2.new(1, -32, 1, 0)}
 			mkBounce(b)
 			thBtns[td.name] = {b = b, st = st, dot = td.dot}
 			b.MouseButton1Click:Connect(function()
 				setTheme(td.name); State.theme = td.name; saveState()
-				paintThemeCards()
+				paintThemeCards(false)
 				notify{Title = "Theme Applied", Content = "Switched to " .. td.name .. " theme", Type = "success", Duration = 2.2}
 			end)
 		end
-		paintThemeCards()
+		-- Keep theme cards synced whenever theme changes from State, cfgLoad, or Window:SetTheme
+		themed(function(instant) paintThemeCards(instant) end)
 
 		-- LEFT 2: Interface & Layout
 		local uiBody = makeSecS(leftCol, 2, "sliders-horizontal", "Interface")
@@ -3873,10 +3921,10 @@ function Library:CreateWindow(opts)
 		bIcons.MouseButton1Click:Connect(function() applyStyle("Icons"); State.uiStyle = "Icons"; saveState(); tween(bIcons, 0.14, {BackgroundTransparency = 0.88, TextColor3 = C.text}); tween(bStudio, 0.14, {BackgroundTransparency = 1, TextColor3 = C.sub}); layoutTabs() end)
 
 		mkToggleRow(uiBody, 2, "Show Tab Names", showTabNames, function(v)
-			showTabNames = v; layoutTabs()
+			showTabNames = v; State.showTabNames = v; saveState(); layoutTabs()
 		end)
 		mkToggleRow(uiBody, 3, "Ambient Effects", ambientOn, function(v)
-			ambientOn = v; rebuildAmbient(activeThemeName)
+			ambientOn = v; State.ambientOn = v; saveState(); rebuildAmbient(ThemeName)
 		end)
 		local tsRow = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Parent = uiBody})
 		T{p = tsRow, t = "Text Size", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.45, 0, 1, 0)}
@@ -4299,29 +4347,51 @@ function Library:CreateWindow(opts)
 		}
 
 		task.spawn(function()
-			if CFG.LoadingManual then
-				while not finishLoadingReq and Gui.Parent do task.wait(0.05) end
-			else
-				local steps = CFG.LoadingSteps or {
-					"Initializing core engine...",
-					"Loading themes & decals...",
-					"Syncing interface...",
-					"Ready — Zenith Lite loaded!",
-				}
-				local stepWait = math.max(CFG.LoadingTime / math.max(#steps, 1), 0.22)
-				for idx, txt in ipairs(steps) do
-					if not Gui.Parent then return end
-					loaderObj.set(idx / #steps, txt, idx .. " / " .. #steps .. " modules")
-					task.wait(stepWait)
+			pcall(function()
+				if CFG.LoadingManual then
+					local waited = 0
+					while not finishLoadingReq and Gui.Parent and waited < 10 do
+						task.wait(0.05)
+						waited += 0.05
+					end
+				else
+					local steps = CFG.LoadingSteps or {
+						"Initializing core engine...",
+						"Loading themes & decals...",
+						"Syncing interface...",
+						"Ready — Zenith Lite loaded!",
+					}
+					local stepWait = math.max(CFG.LoadingTime / math.max(#steps, 1), 0.22)
+					for idx, txt in ipairs(steps) do
+						if not Gui.Parent then return end
+						pcall(loaderObj.set, idx / #steps, txt, idx .. " / " .. #steps .. " modules")
+						task.wait(stepWait)
+					end
 				end
-			end
-			if not Gui.Parent then return end
-			loaderObj.set(1, "Ready — Zenith Lite loaded!")
-			task.wait(0.26)
-			loaderObj.hide()
-			task.wait(0.24)
-			if Gui.Parent then
-				foldOpen()
+				if not Gui.Parent then return end
+				pcall(loaderObj.set, 1, "Ready — Zenith Lite loaded!")
+				task.wait(0.24)
+				pcall(loaderObj.hide)
+				task.wait(0.22)
+			end)
+			if Gui.Parent and not unloaded then
+				if lRoot and lRoot.Parent then pcall(function() lRoot:Destroy() end) end
+				local waitT = 0
+				while folding and waitT < 0.8 do task.wait(0.05); waitT += 0.05 end
+				folding = false
+				if not autoHideOnRun then
+					pcall(foldOpen)
+					if not Root.Visible and Gui.Parent then
+						Root.Visible = true
+						OuterDecoLayer.Visible = true
+						Main.Size = UDim2.fromScale(1, 1)
+						Main.Position = UDim2.fromScale(0.5, 0.5)
+						Inner.Position = UDim2.fromScale(0.5, 0.5)
+						winOpenSc.Scale = 1
+						outerSc.Scale = 1
+						ringsVisible(true)
+					end
+				end
 			end
 		end)
 	end
