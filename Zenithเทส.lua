@@ -1002,7 +1002,8 @@ function Library:CreateWindow(opts)
 		ambientToken += 1
 		local myTok = ambientToken
 		for _, ch in ipairs(AmbientLayer:GetChildren()) do ch:Destroy() end
-		for _, ch in ipairs(OuterDecoLayer:GetChildren()) do ch:Destroy() end
+		for _, ch in ipairs(OuterDecoLayer:GetChildren()) do if not ch:IsA("UIScale") then ch:Destroy() end end
+		OuterDecoLayer.Visible = (not shaded and Root.Visible and ambientOn)
 		if not ambientOn then return end
 
 		local rng = Random.new()
@@ -1552,21 +1553,17 @@ function Library:CreateWindow(opts)
 			ResizeGrip.Visible = not v
 		else
 			if v then
+				OuterDecoLayer.Visible = false
+				AmbientLayer.Visible = false
+				ResizeGrip.Visible = false
 				table.insert(_shadeTweens, tweenE(Main, 0.30, gm, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut))
 				table.insert(_shadeTweens, tweenE(Inner, 0.30, gi, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut))
-				if outerShadeSc then table.insert(_shadeTweens, tweenE(outerShadeSc, 0.18, {Scale = 0.01}, Enum.EasingStyle.Back, Enum.EasingDirection.In)) end
-				task.delay(0.18, function()
-					if _shadeTok == myTok and shaded and Gui.Parent then
-						OuterDecoLayer.Visible = false
-						AmbientLayer.Visible = false
-						ResizeGrip.Visible = false
-					end
-				end)
+				if outerShadeSc and outerShadeSc.Parent then outerShadeSc.Scale = 0.01 end
 			else
-				AmbientLayer.Visible = true
-				OuterDecoLayer.Visible = true
+				AmbientLayer.Visible = ambientOn
+				OuterDecoLayer.Visible = ambientOn
 				ResizeGrip.Visible = true
-				if outerShadeSc then outerShadeSc.Scale = 0.01 end
+				if outerShadeSc and outerShadeSc.Parent then outerShadeSc.Scale = 0.01 end
 				table.insert(_shadeTweens, tweenE(Main, 0.38, gm, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
 				table.insert(_shadeTweens, tweenE(Inner, 0.38, gi, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
 				task.delay(0.08, function()
@@ -1591,7 +1588,8 @@ function Library:CreateWindow(opts)
 		tweenE(outerSc, 0.16, {Scale = 0.85}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		tweenE(winOpenSc, 0.18, {Scale = 0.93}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		local t = TweenService:Create(Main, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {Position = UDim2.new(0.5, 0, 0.5, 16)})
-		t:Play(); t.Completed:Wait()
+		t:Play()
+		task.wait(0.20)
 		Root.Visible = false
 		OuterDecoLayer.Visible = false
 		Main.Position = UDim2.fromScale(0.5, 0.5)
@@ -1737,7 +1735,22 @@ function Library:CreateWindow(opts)
 			if not (down and isPress(i)) then return end
 			down = false
 			if not moved then
-				if Root.Visible then task.spawn(foldClose, false) else task.spawn(foldOpen) end
+				folding = false
+				if Root.Visible then
+					local p = Root.AbsolutePosition
+					local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+					if p.X > vp.X or p.Y > vp.Y or p.X + Root.AbsoluteSize.X < 0 or p.Y + Root.AbsoluteSize.Y < 0 or Main.Size.Y.Offset == L.TOP then
+						Root.Position = UDim2.fromScale(0.5, 0.5)
+						Main.Size = UDim2.fromScale(1, 1)
+						Main.Position = UDim2.fromScale(0.5, 0.5)
+						Inner.Position = UDim2.fromScale(0.5, 0.5)
+						winOpenSc.Scale = 1
+					else
+						task.spawn(foldClose, false)
+					end
+				else
+					task.spawn(foldOpen)
+				end
 			end
 		end)
 	end
