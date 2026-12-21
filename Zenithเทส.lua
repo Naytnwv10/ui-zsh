@@ -344,6 +344,7 @@ function Library:CreateWindow(opts)
 	if type(State.glass) == "number" then
 		CFG.Glass = math.clamp(State.glass, 0, 0.75)
 	end
+	local autoHideOnRun = (State.autoHideOnRun == true) or (State.autoHideOnRun == nil and opts.AutoHideOnRun == true)
 
 	local C = {}
 	local ThemeName = THEMES[CFG.Theme] and CFG.Theme or "Classic"
@@ -619,9 +620,11 @@ function Library:CreateWindow(opts)
 		Bg = "divider", Tr = "divTr", BorderSizePixel = 0, Parent = NavHolder,
 	})
 	-- Sliding active tab pill sits cleanly behind the tab buttons inside NavHolder
+	local TAB_H = 34
+	local TAB_Y = 5
 	local ActivePill = new("Frame", {
-		Name = "ActivePill", ZIndex = 1, Size = UDim2.fromOffset(0, 34),
-		Position = UDim2.fromOffset(L.PAD, 3), Bg = "tabOn", Tr = "tabOnTr",
+		Name = "ActivePill", ZIndex = 1, Size = UDim2.fromOffset(0, TAB_H),
+		Position = UDim2.fromOffset(L.PAD, TAB_Y), Bg = "tabOn", Tr = "tabOnTr",
 		BorderSizePixel = 0, Visible = false, Parent = NavHolder,
 	}, {round(L.R_TAB)})
 	local ActivePillLine = stroke("tabLine", 1, C.tabLineTr); ActivePillLine.Parent = ActivePill
@@ -640,7 +643,7 @@ function Library:CreateWindow(opts)
 			FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6),
 			VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
-		new("UIPadding", {PaddingLeft = UDim.new(0, L.PAD), PaddingRight = UDim.new(0, L.PAD), PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 7)}),
+		new("UIPadding", {PaddingLeft = UDim.new(0, L.PAD), PaddingRight = UDim.new(0, L.PAD), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 6)}),
 	})
 	local function navMax() return math.max(NavScroll.AbsoluteCanvasSize.X - NavScroll.AbsoluteWindowSize.X, 0) end
 
@@ -770,36 +773,57 @@ function Library:CreateWindow(opts)
 	local showTabNames = CFG.ShowTabNames
 	local tabsHidden = false
 	local subPageLock = false
+	local navTweens = {}
 	local function setTabsHidden(hidden, force)
 		if subPageLock and not force then hidden = true end
 		if tabsHidden == hidden then return end
 		tabsHidden = hidden
+		for _, tw in ipairs(navTweens) do pcall(function() tw:Cancel() end) end
+		table.clear(navTweens)
 		if hidden then
-			tweenE(NavHolder, 0.22, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Quint)
-			tweenE(Content, 0.22, {Position = UDim2.fromOffset(0, L.TOP), Size = UDim2.new(1, 0, 1, -(L.TOP + L.FOOT))}, Enum.EasingStyle.Quint)
+			table.insert(navTweens, tweenE(NavHolder, 0.22, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Quint))
+			table.insert(navTweens, tweenE(Content, 0.22, {Position = UDim2.fromOffset(0, L.TOP), Size = UDim2.new(1, 0, 1, -(L.TOP + L.FOOT))}, Enum.EasingStyle.Quint))
 		else
-			tweenE(NavHolder, 0.22, {Size = UDim2.new(1, 0, 0, L.NAV)}, Enum.EasingStyle.Quint)
-			tweenE(Content, 0.22, {Position = UDim2.fromOffset(0, L.TOP + L.NAV), Size = UDim2.new(1, 0, 1, -(L.TOP + L.NAV + L.FOOT))}, Enum.EasingStyle.Quint)
+			table.insert(navTweens, tweenE(NavHolder, 0.22, {Size = UDim2.new(1, 0, 0, L.NAV)}, Enum.EasingStyle.Quint))
+			table.insert(navTweens, tweenE(Content, 0.22, {Position = UDim2.fromOffset(0, L.TOP + L.NAV), Size = UDim2.new(1, 0, 1, -(L.TOP + L.NAV + L.FOOT))}, Enum.EasingStyle.Quint))
 		end
 	end
 
+	local activePillTween
 	local function moveActivePill(instant)
-		local t = Current and Tabs[Current]
-		if not (t and t.btn and t.btn.Parent) then ActivePill.Visible = false; return end
-		local sc = math.max(Scale.Scale, 0.01)
-		local relX = (t.btn.AbsolutePosition.X - NavHolder.AbsolutePosition.X) / sc
-		local relY = (t.btn.AbsolutePosition.Y - NavHolder.AbsolutePosition.Y) / sc
-		local w = t.btn.AbsoluteSize.X / sc
-		local h = t.btn.AbsoluteSize.Y / sc
+		local cur = Current and Tabs[Current]
+		if not (cur and cur.btn and cur.btn.Parent) then ActivePill.Visible = false; return end
+		local ordered = {}
+		for _, t in pairs(Tabs) do
+			if t and t.btn and t.btn.Parent and t.btn.Visible then
+				table.insert(ordered, t)
+			end
+		end
+		table.sort(ordered, function(a, b)
+			local la, lb = a.btn.LayoutOrder, b.btn.LayoutOrder
+			if la ~= lb then return la < lb end
+			return (a.idx or 0) < (b.idx or 0)
+		end)
+		local relX = L.PAD - NavScroll.CanvasPosition.X
+		for _, t in ipairs(ordered) do
+			if t == cur then break end
+			relX += t.btn.Size.X.Offset + 6
+		end
+		local w = cur.btn.Size.X.Offset
 		ActivePill.Visible = true
+		if activePillTween then pcall(function() activePillTween:Cancel() end); activePillTween = nil end
+		local targetPos = UDim2.fromOffset(relX, TAB_Y)
+		local targetSize = UDim2.fromOffset(w, TAB_H)
 		if instant then
-			ActivePill.Position = UDim2.fromOffset(relX, relY)
-			ActivePill.Size = UDim2.fromOffset(w, h)
+			ActivePill.Position = targetPos
+			ActivePill.Size = targetSize
 		else
-			tweenE(ActivePill, 0.30, {
-				Position = UDim2.fromOffset(relX, relY),
-				Size = UDim2.fromOffset(w, h),
-			}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			ActivePill.Position = UDim2.fromOffset(ActivePill.Position.X.Offset, TAB_Y)
+			ActivePill.Size = UDim2.fromOffset(ActivePill.Size.X.Offset, TAB_H)
+			activePillTween = tweenE(ActivePill, 0.24, {
+				Position = targetPos,
+				Size = targetSize,
+			}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 		end
 	end
 	NavScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
@@ -955,6 +979,7 @@ function Library:CreateWindow(opts)
 	----------------------------------------------------------------
 	-- AMBIENT THEME EFFECTS + THEME SWITCHER
 	----------------------------------------------------------------
+	local shaded = false
 	local ambientOn = (State.ambientOn == nil) and true or (State.ambientOn == true)
 	local activeThemeName = CFG.Theme or "Classic"
 	local AmbientLayer = new("Frame", {
@@ -1492,7 +1517,6 @@ function Library:CreateWindow(opts)
 	end
 
 	local ResizeGrip
-	local shaded = false
 	local SHADE_OFF = (L.H - L.TOP) / 2
 	local outerShadeSc
 	local shadeToken = 0
@@ -2407,6 +2431,7 @@ function Library:CreateWindow(opts)
 			ambientOn = ambientOn,
 			textScale = textScale,
 			language = lang,
+			autoHideOnRun = autoHideOnRun,
 			description = cleanDesc,
 		}
 		local ok, json = pcall(function() return HttpService:JSONEncode(data) end)
@@ -2431,6 +2456,7 @@ function Library:CreateWindow(opts)
 			if type(data.__meta.ambientOn) == "boolean" then ambientOn = data.__meta.ambientOn; State.ambientOn = ambientOn; rebuildAmbient(ThemeName) end
 			if type(data.__meta.textScale) == "number" then setTextScale(data.__meta.textScale) end
 			if type(data.__meta.language) == "string" then setLanguage(data.__meta.language) end
+			if type(data.__meta.autoHideOnRun) == "boolean" then autoHideOnRun = data.__meta.autoHideOnRun; State.autoHideOnRun = autoHideOnRun end
 			if data.__meta.theme and THEMES[data.__meta.theme] then State.theme = data.__meta.theme end
 			if data.__meta.uiStyle then State.uiStyle = data.__meta.uiStyle end
 			if type(data.__meta.showTabNames) == "boolean" then State.showTabNames = data.__meta.showTabNames end
@@ -2592,11 +2618,12 @@ function Library:CreateWindow(opts)
 		btn.MouseButton1Up:Connect(function() tweenE(bs, 0.22, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
 		btn.MouseLeave:Connect(function() tweenE(bs, 0.18, {Scale = 1}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out) end)
 	end
-	function Window:SetAutoHide(_)
-		State.autoHideOnRun = false
+	function Window:SetAutoHide(v)
+		autoHideOnRun = v and true or false
+		State.autoHideOnRun = autoHideOnRun
 		saveState()
 	end
-	function Window:GetAutoHide() return false end
+	function Window:GetAutoHide() return autoHideOnRun end
 	function Window:IsAuthorized() return true end
 	function Window:CopyText(str) return Library.CopyText(str) end
 	function Window:AddWebsitePair(parent, order, wOpts)
@@ -2704,7 +2731,15 @@ function Library:CreateWindow(opts)
 				notify{Title = "Auto-Load", Content = "Loaded profile '" .. State.autoloadFile .. "'", Type = "success", Duration = 2.4}
 			end
 		end
-		-- Auto-hide on run disabled: use the yellow header button to minimize/hide to Pill
+		if autoHideOnRun and not CFG.Loading and Root.Visible then
+			task.spawn(foldClose, true)
+			notify{
+				Title = (lang == "th") and "ซ่อน UI อัตโนมัติ" or "Auto-Minimized",
+				Content = (lang == "th") and "กดปุ่มด้านบนเพื่อเปิดหน้าต่างอีกครั้ง" or "Tap the top pill to reopen",
+				Type = "info",
+				Duration = 2.6,
+			}
+		end
 	end)
 
 	----------------------------------------------------------------
@@ -3746,7 +3781,10 @@ function Library:CreateWindow(opts)
 		local sName = sOpts.Name or "Settings"
 		if Tabs[sName] then return Pages[sName] end
 		local page = addTab(sName, sOpts.Icon or "settings")
-		if Tabs[sName] and Tabs[sName].btn then Tabs[sName].btn.LayoutOrder = 9999 end
+		if Tabs[sName] and Tabs[sName].btn then
+			Tabs[sName].btn.LayoutOrder = 9999
+			task.defer(function() if ActivePill and ActivePill.Parent then moveActivePill(true) end end)
+		end
 		local sc = page.Scroller
 
 		local pad = sc:FindFirstChildOfClass("UIPadding")
@@ -3817,13 +3855,6 @@ function Library:CreateWindow(opts)
 				end
 			end)
 			return body
-		end
-
-		local function mkBounce(btn)
-			local bs = new("UIScale", {Parent = btn})
-			btn.MouseButton1Down:Connect(function() tween(bs, 0.08, {Scale = 0.94}) end)
-			btn.MouseButton1Up:Connect(function() tweenE(bs, 0.22, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
-			btn.MouseLeave:Connect(function() tweenE(bs, 0.18, {Scale = 1}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out) end)
 		end
 
 		local function mkToggleRow(parent, order, label, init, cb)
@@ -3931,20 +3962,19 @@ function Library:CreateWindow(opts)
 		table.insert(langCallbacks, paintLangBtns)
 		bEN.MouseButton1Click:Connect(function() setLanguage("en") end)
 		bTH.MouseButton1Click:Connect(function() setLanguage("th") end)
-		local hideBtn = new("TextButton", {
-			LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 30),
-			Bg = "row", Tr = "rowTr",
-			Text = (lang == "th") and "ซ่อน UI (ปุ่มเหลือง)" or "Hide UI (Yellow Button)",
-			FontFace = sans(W_.SemiBold), TextSize = 11, Tx = "text",
-			AutoButtonColor = false, BorderSizePixel = 0, Parent = uiBody,
-		}, {round(7), stroke("line", 1, C.lineTr)})
-		mkBounce(hideBtn)
-		table.insert(langCallbacks, function()
-			if hideBtn.Parent then
-				hideBtn.Text = (lang == "th") and "ซ่อน UI (ปุ่มเหลือง)" or "Hide UI (Yellow Button)"
-			end
+		mkToggleRow(uiBody, 6, (lang == "th") and "ซ่อนอัตโนมัติ (ปุ่มเหลือง)" or "Auto Hide (Yellow Button)", autoHideOnRun, function(v)
+			autoHideOnRun = v and true or false
+			State.autoHideOnRun = autoHideOnRun
+			saveState()
+			notify{
+				Title = (lang == "th") and "ซ่อนอัตโนมัติ (ปุ่มเหลือง)" or "Auto Hide (Yellow Button)",
+				Content = autoHideOnRun
+					and ((lang == "th") and "เปิดแล้ว: รอบถัดไปจะกดปุ่มเหลืองซ่อนเป็น Pill อัตโนมัติ" or "Enabled: auto-minimizes to top pill on run")
+					or ((lang == "th") and "ปิดแล้ว: เปิดหน้าต่างค้างไว้ตามปกติ" or "Disabled: keeps window open on run"),
+				Type = "info",
+				Duration = 2.4,
+			}
 		end)
-		hideBtn.MouseButton1Click:Connect(function() task.spawn(foldClose, true) end)
 
 		-- RIGHT 1: Configuration Profiles (Create / Name / Select / Save / Permanent Auto-Load)
 		local cfgBody = makeSecS(rightCol, 1, "book-open", "Configuration")
@@ -4358,6 +4388,19 @@ function Library:CreateWindow(opts)
 			task.wait(0.24)
 			if Gui.Parent then
 				foldOpen()
+				if autoHideOnRun then
+					task.delay(0.45, function()
+						if not unloaded and Gui.Parent and Root.Visible then
+							task.spawn(foldClose, true)
+							notify{
+								Title = (lang == "th") and "ซ่อน UI อัตโนมัติ" or "Auto-Minimized",
+								Content = (lang == "th") and "กดปุ่มด้านบนเพื่อเปิดหน้าต่างอีกครั้ง" or "Tap the top pill to reopen",
+								Type = "info",
+								Duration = 2.6,
+							}
+						end
+					end)
+				end
 			end
 		end)
 	end
