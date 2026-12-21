@@ -547,7 +547,7 @@ function Library:CreateWindow(opts)
 			local b = new("TextButton", {
 				Size = UDim2.fromOffset(17, 30), AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.new(1, -fromR, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1),
-				BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = Top,
+				BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 18, Parent = Top,
 			}, {round(7)})
 			local dot = new("Frame", {
 				Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5),
@@ -609,18 +609,23 @@ function Library:CreateWindow(opts)
 		uiStyle = (mode == "Icons" or mode == "icons") and "Icons" or "Studio"
 		local dots = (uiStyle == "Studio")
 		local posMap = {
-			close = dots and (L.PAD + 5) or (L.PAD + 6),
-			min   = dots and (L.PAD + 22) or (L.PAD + 30),
-			shade = dots and (L.PAD + 39) or (L.PAD + 54),
+			close = dots and (L.PAD + 6) or (L.PAD + 6),
+			min   = dots and (L.PAD + 26) or (L.PAD + 30),
+			shade = dots and (L.PAD + 46) or (L.PAD + 54),
 		}
 		for _, k in ipairs({"close", "min", "shade"}) do
 			Ctrl[k].dot.Visible = dots
 			Ctrl[k].alt.Visible = not dots
-			Ctrl[k].btn.Size = dots and UDim2.fromOffset(17, 30) or UDim2.fromOffset(24, 28)
+			Ctrl[k].dot.ZIndex = 19
+			Ctrl[k].alt.ZIndex = 19
+			Ctrl[k].btn.ZIndex = 18
+			Ctrl[k].btn.Size = dots and UDim2.fromOffset(22, 34) or UDim2.fromOffset(26, 30)
 			Ctrl[k].btn.Position = UDim2.new(1, -posMap[k], 0.5, 0)
 		end
-		Ctrl.gear.Position = UDim2.new(1, -(dots and (L.PAD + 68) or (L.PAD + 84)), 0.5, 0)
-		Ctrl.search.Position = UDim2.new(1, -(dots and (L.PAD + 98) or (L.PAD + 112)), 0.5, 0)
+		Ctrl.gear.ZIndex = 18
+		Ctrl.search.ZIndex = 18
+		Ctrl.gear.Position = UDim2.new(1, -(dots and (L.PAD + 74) or (L.PAD + 84)), 0.5, 0)
+		Ctrl.search.Position = UDim2.new(1, -(dots and (L.PAD + 104) or (L.PAD + 112)), 0.5, 0)
 	end
 	applyStyle(uiStyle)
 
@@ -983,6 +988,7 @@ function Library:CreateWindow(opts)
 	----------------------------------------------------------------
 	local ambientOn = (State.ambientOn == nil) and true or (State.ambientOn == true)
 	local activeThemeName = CFG.Theme or "Classic"
+	local shaded = false
 	local AmbientLayer = new("Frame", {
 		Name = "AmbientLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
 		ZIndex = 0, ClipsDescendants = true, Parent = Inner,
@@ -1001,7 +1007,7 @@ function Library:CreateWindow(opts)
 	local function rebuildAmbient(tName)
 		ambientToken += 1
 		local myTok = ambientToken
-		for _, ch in ipairs(AmbientLayer:GetChildren()) do ch:Destroy() end
+		for _, ch in ipairs(AmbientLayer:GetChildren()) do if not ch:IsA("UIScale") then ch:Destroy() end end
 		for _, ch in ipairs(OuterDecoLayer:GetChildren()) do if not ch:IsA("UIScale") then ch:Destroy() end end
 		OuterDecoLayer.Visible = (not shaded and Root.Visible and ambientOn)
 		if not ambientOn then return end
@@ -1518,7 +1524,6 @@ function Library:CreateWindow(opts)
 		else Pill.Visible = false end
 	end
 
-	local shaded = false
 	local SHADE_OFF = (L.H - L.TOP) / 2
 	local outerShadeSc
 	local _shadeTweens, _shadeTok = {}, 0
@@ -1631,9 +1636,21 @@ function Library:CreateWindow(opts)
 	end
 
 	Pill.MouseButton1Click:Connect(function() task.spawn(foldOpen) end)
-	Ctrl.shade.btn.MouseButton1Click:Connect(function() setShade(not shaded) end)
-	Ctrl.min.btn.MouseButton1Click:Connect(function() task.spawn(foldClose, true) end)
-	Ctrl.close.btn.MouseButton1Click:Connect(function() task.spawn(function() foldClose(false); Gui:Destroy() end) end)
+	Ctrl.shade.btn.Activated:Connect(function()
+		folding = false
+		setShade(not shaded)
+	end)
+	Ctrl.min.btn.Activated:Connect(function()
+		folding = false
+		task.spawn(foldClose, true)
+	end)
+	Ctrl.close.btn.Activated:Connect(function()
+		folding = false
+		task.spawn(function()
+			foldClose(false)
+			if Gui and Gui.Parent then Gui:Destroy() end
+		end)
+	end)
 	bind(UIS.InputBegan, function(i, gp)
 		if gp or i.UserInputType ~= Enum.UserInputType.Keyboard or i.KeyCode ~= CFG.ToggleKey then return end
 		if Root.Visible then task.spawn(foldClose, false) else task.spawn(foldOpen) end
@@ -2392,7 +2409,7 @@ function Library:CreateWindow(opts)
 			local acc = ""
 			for part in tostring(folderPath):gmatch("[^/\]+") do
 				acc = (acc == "") and part or (acc .. "/" .. part)
-				if not isfolder(acc) then makefolder(acc) end
+				pcall(function() if not isfolder(acc) then makefolder(acc) end end)
 			end
 		end)
 	end
@@ -2731,7 +2748,7 @@ function Library:CreateWindow(opts)
 			end
 		end
 		if autoHideOnRun and Root.Visible then
-			task.spawn(foldClose, false)
+			task.spawn(foldClose, true)
 			notify{
 				Title = (lang == "th") and "ซ่อน UI แล้ว" or "UI Hidden",
 				Content = (lang == "th") and "กดปุ่มลอยหรือคีย์ลัดเพื่อเปิดอีกครั้ง" or "Tap the floating orb or toggle key to reopen",
@@ -2744,6 +2761,79 @@ function Library:CreateWindow(opts)
 	----------------------------------------------------------------
 	-- HOME TAB — Exact 1:1 Port of zenith_altemis_v3.html
 	----------------------------------------------------------------
+	local stressRunning = false
+	function Window:RunStressTest()
+		if stressRunning or unloaded then return end
+		stressRunning = true
+		task.spawn(function()
+			local origTheme = ThemeName
+			local origStyle = uiStyle
+			local origTabNames = showTabNames
+			local origTextScale = textScale
+			local origLang = lang
+			local pass, fail = 0, 0
+			local function step(name, fn)
+				local ok, err = pcall(fn)
+				if ok then
+					pass += 1
+				else
+					fail += 1
+					warn("[ZenithLite StressTest FAIL] " .. name .. ": " .. tostring(err))
+				end
+			end
+			notify{Title = "Stress Test", Content = "Running rapid UI test...", Type = "info", Duration = 2.0}
+			-- 1. Rapid theme switching
+			for _, tn in ipairs({"Halloween", "Christmas", "Hacker", "Xianxia", "Classic"}) do
+				if not Gui.Parent then break end
+				step("Theme:" .. tn, function() setTheme(tn) end)
+				task.wait(0.08)
+			end
+			-- 2. Rapid shade down/up while switching themes
+			step("ShadeDown1", function() setShade(true) end); task.wait(0.10)
+			step("ThemeWhileShaded", function() setTheme("Halloween") end); task.wait(0.08)
+			step("ShadeUp1", function() setShade(false) end); task.wait(0.10)
+			-- 3. Rapid minimize (yellow dot) & reopen
+			step("MinClose", function() folding = false; foldClose(true) end); task.wait(0.12)
+			step("ReOpen", function() folding = false; foldOpen() end); task.wait(0.12)
+			-- 4. Rapid Top Style, ShowTabNames, TextScale, Language
+			step("StyleIcons", function() applyStyle("Icons") end); task.wait(0.06)
+			step("StyleStudio", function() applyStyle("Studio") end); task.wait(0.06)
+			step("TabNamesOff", function() showTabNames = false; layoutTabs() end); task.wait(0.06)
+			step("TabNamesOn", function() showTabNames = true; layoutTabs() end); task.wait(0.06)
+			step("TextScale130", function() setTextScale(1.30) end); task.wait(0.06)
+			step("TextScale095", function() setTextScale(0.95) end); task.wait(0.06)
+			step("LangTH", function() setLanguage("th") end); task.wait(0.06)
+			step("LangEN", function() setLanguage("en") end); task.wait(0.06)
+			-- 5. Toast FIFO Queue (fire 6 rapid toasts -> max 4 visible)
+			step("ToastQueue6", function()
+				for k = 1, 6 do
+					notify{Title = "Toast #" .. k, Content = "Queue stress test", Type = "info", Duration = 1.2}
+				end
+			end)
+			-- Restore original user settings cleanly
+			if Gui.Parent then
+				setShade(false, true)
+				setTheme(origTheme)
+				applyStyle(origStyle)
+				showTabNames = origTabNames; layoutTabs()
+				setTextScale(origTextScale)
+				setLanguage(origLang)
+				Inner.Position = UDim2.fromScale(0.5, 0.5)
+				Main.Size = UDim2.fromScale(1, 1)
+				Main.Position = UDim2.fromScale(0.5, 0.5)
+				Root.Visible = true
+				OuterDecoLayer.Visible = ambientOn
+				notify{
+					Title = (fail == 0) and "Stress Test PASSED" or "Stress Test Issues",
+					Content = "Passed: " .. pass .. "  |  Failed: " .. fail,
+					Type = (fail == 0) and "success" or "error",
+					Duration = 4.0,
+				}
+			end
+			stressRunning = false
+		end)
+	end
+
 	function Window:AddHome(hOpts)
 		hOpts = hOpts or {}
 		local hName = hOpts.Name or "Home"
@@ -4167,6 +4257,16 @@ function Library:CreateWindow(opts)
 			local ok = Library.CopyText(game.PlaceId)
 			notify{Title = "Copy PlaceId", Content = ok and ("Copied " .. tostring(game.PlaceId)) or tostring(game.PlaceId), Type = ok and "success" or "info", Duration = 2.2}
 		end)
+		local stressB = new("TextButton", {
+			LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 28), Bg = "row", Tr = "rowTr",
+			Text = (lang == "th") and "ทดสอบ UI รัวๆ" or "Run UI Stress Test",
+			FontFace = sans(W_.SemiBold), TextSize = 10.6, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = utilBody,
+		}, {round(7), stroke("line", 1, C.lineTr)})
+		table.insert(langCallbacks, function()
+			if stressB.Parent then stressB.Text = (lang == "th") and "ทดสอบ UI รัวๆ" or "Run UI Stress Test" end
+		end)
+		mkBounce(stressB)
+		stressB.Activated:Connect(function() Window:RunStressTest() end)
 
 		-- RIGHT 2: Quick Navigation & Test Toast
 		local actBody = makeSecS(rightCol, 2, "zap", "Quick Actions")
@@ -4392,11 +4492,18 @@ function Library:CreateWindow(opts)
 				local waitT = 0
 				while folding and waitT < 0.8 do task.wait(0.05); waitT += 0.05 end
 				folding = false
-				if not autoHideOnRun then
+				if autoHideOnRun then
+					Root.Visible = false
+					OuterDecoLayer.Visible = false
+					Main.Size = UDim2.fromScale(1, 1)
+					Main.Position = UDim2.fromScale(0.5, 0.5)
+					Inner.Position = UDim2.fromScale(0.5, 0.5)
+					pcall(pillShow, true)
+				else
 					pcall(foldOpen)
 					if not Root.Visible and Gui.Parent then
 						Root.Visible = true
-						OuterDecoLayer.Visible = true
+						OuterDecoLayer.Visible = ambientOn
 						Main.Size = UDim2.fromScale(1, 1)
 						Main.Position = UDim2.fromScale(0.5, 0.5)
 						Inner.Position = UDim2.fromScale(0.5, 0.5)
