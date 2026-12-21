@@ -318,11 +318,13 @@ function Library:CreateWindow(opts)
 	local SAFE_NAME = tostring(CFG.Name or "Zenith"):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
 	if SAFE_NAME == "" then SAFE_NAME = "Zenith" end
 	local STATE_FILE = "ZenithLite_" .. SAFE_NAME .. "_state.json"
+	local AUTOLOAD_FILE = "ZenithLite_" .. SAFE_NAME .. "_autoload.json"
 	local rawCfgFolder = opts.ConfigFolder or ("ZenithLite/" .. SAFE_NAME)
 	local CFG_FOLDER = tostring(rawCfgFolder):gsub('[:*?"<>|%c]+', "_"):gsub("\\", "/"):gsub("/+", "/"):gsub("/$", "")
 	if CFG_FOLDER == "" then CFG_FOLDER = "ZenithLite/" .. SAFE_NAME end
 	local fsOK = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
 	local State = {}
+	local winCreatedAt = os.clock()
 	if opts.PersistState ~= false and fsOK then
 		pcall(function()
 			if isfile(STATE_FILE) then
@@ -331,8 +333,31 @@ function Library:CreateWindow(opts)
 			end
 		end)
 	end
+	-- Always restore config profile / auto-load metadata even when PersistState = false
+	if fsOK then
+		pcall(function()
+			if isfile(AUTOLOAD_FILE) then
+				local a = HttpService:JSONDecode(readfile(AUTOLOAD_FILE))
+				if type(a) == "table" then
+					if a.autoload ~= nil then State.autoload = (a.autoload == true) end
+					if type(a.autoloadFile) == "string" and a.autoloadFile ~= "" then State.autoloadFile = a.autoloadFile end
+					if type(a.knownConfigs) == "table" then State.knownConfigs = a.knownConfigs end
+					if type(a.activeConfig) == "string" and a.activeConfig ~= "" then State.activeConfig = a.activeConfig end
+				end
+			end
+		end)
+	end
 	local function saveState()
-		if opts.PersistState == false or not fsOK then return end
+		if not fsOK then return end
+		pcall(function()
+			writefile(AUTOLOAD_FILE, HttpService:JSONEncode({
+				autoload = State.autoload == true,
+				autoloadFile = State.autoloadFile,
+				knownConfigs = type(State.knownConfigs) == "table" and State.knownConfigs or {},
+				activeConfig = State.activeConfig,
+			}))
+		end)
+		if opts.PersistState == false then return end
 		pcall(function() writefile(STATE_FILE, HttpService:JSONEncode(State)) end)
 	end
 	local autoSaveHook = nil
@@ -4179,18 +4204,19 @@ function Library:CreateWindow(opts)
 		local confirmDelOne = false
 		local confirmDelAll = false
 
-		-- Auto-save active file periodically so changes stay synced
+		-- Auto-save active file periodically after startup & autoload settle
 		autoSaveHook = function()
-			if not unloaded and Gui.Parent and activeProfile and fsOK then
+			if not unloaded and Gui.Parent and activeProfile and fsOK and (os.clock() - winCreatedAt > 4.0) then
 				cfgSave(activeProfile, "")
 			end
 		end
 		task.spawn(function()
+			task.wait(4.5)
 			while not unloaded and Gui.Parent do
-				task.wait(3.0)
-				if not unloaded and Gui.Parent and activeProfile and fsOK then
+				if activeProfile and fsOK then
 					pcall(cfgSave, activeProfile, "")
 				end
+				task.wait(3.0)
 			end
 		end)
 
@@ -4492,6 +4518,7 @@ function Library:CreateWindow(opts)
 	end
 
 	if CFG.Loading then
+		local function _runLoadingSplash()
 		Root.Visible = false
 		local lw, lh, lfoot = 540, 224, 34
 		local lAlive = true
@@ -4676,6 +4703,8 @@ function Library:CreateWindow(opts)
 				foldOpen()
 			end
 		end)
+		end
+		_runLoadingSplash()
 	end
 
 	-- Ready-made built-in tabs (Home first, Settings pinned rightmost)
