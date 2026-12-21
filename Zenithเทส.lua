@@ -331,6 +331,18 @@ function Library:CreateWindow(opts)
 		if opts.PersistState == false or not fsOK then return end
 		pcall(function() writefile(STATE_FILE, HttpService:JSONEncode(State)) end)
 	end
+	local autoSaveHook = nil
+	local autoSaveDirty = false
+	local function scheduleAutoSave()
+		if autoSaveDirty or not fsOK then return end
+		autoSaveDirty = true
+		task.delay(0.6, function()
+			autoSaveDirty = false
+			if type(autoSaveHook) == "function" then
+				pcall(autoSaveHook)
+			end
+		end)
+	end
 	-- Always prefer the player's explicitly saved Settings over script defaults
 	if type(State.theme) == "string" and THEMES[State.theme] then
 		CFG.Theme = State.theme
@@ -344,7 +356,7 @@ function Library:CreateWindow(opts)
 	if type(State.glass) == "number" then
 		CFG.Glass = math.clamp(State.glass, 0, 0.75)
 	end
-	local autoHideOnRun = (State.autoHideOnRun == true) or (State.autoHideOnRun == nil and opts.AutoHideOnRun == true)
+	local autoHideOnRun = false
 
 	local C = {}
 	local ThemeName = THEMES[CFG.Theme] and CFG.Theme or "Classic"
@@ -2535,7 +2547,7 @@ function Library:CreateWindow(opts)
 	Window.LoadConfig = function(_, name) return cfgLoad(name) end
 	Window.DeleteConfig = function(_, name) return cfgDelete(name) end
 	Window.ListConfigs = function(_) return listConfigs() end
-	Window.SetAutoload = function(_, name) State.autoloadFile = (type(name) == "string" and name ~= "") and name or nil; saveState() end
+	Window.SetAutoload = function(_, name) local nm = (type(name) == "string" and name ~= "") and name or nil; State.autoloadFile = nm; State.autoload = (nm ~= nil); saveState() end
 	Window.GetAutoload = function(_) return State.autoloadFile end
 	Window.ExportCode = function(_, extraFn) return exportCode(extraFn) end
 	Window.ImportCode = function(_, code, importFn) return importCode(code, importFn) end
@@ -2801,9 +2813,7 @@ function Library:CreateWindow(opts)
 		applyTextScaleAll()
 		if lang == "th" then applyLanguageAll() end
 		runAutoLoad()
-		if not CFG.Loading then
-			tryAutoHideYellow()
-		end
+		-- Never auto-close on startup (use yellow button to minimize to faded Pill)
 	end)
 
 	----------------------------------------------------------------
@@ -4077,6 +4087,21 @@ function Library:CreateWindow(opts)
 		local confirmDelAll = false
 		local confirmDelOne = false
 
+		-- Wire persistent auto-save to active profile (never auto-close)
+		autoSaveHook = function()
+			if not unloaded and Gui.Parent and activeProfile and fsOK then
+				cfgSave(activeProfile, "")
+			end
+		end
+		task.spawn(function()
+			while not unloaded and Gui.Parent do
+				task.wait(3.0)
+				if not unloaded and Gui.Parent and activeProfile and fsOK then
+					cfgSave(activeProfile, "")
+				end
+			end
+		end)
+
 		-- Row 1: Name input + Create File button
 		local createRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody})
 		local nameBox = new("TextBox", {
@@ -4237,11 +4262,14 @@ function Library:CreateWindow(opts)
 					confirmDelOne = false
 					confirmDelAll = false
 					activeProfile = nm
+					State.autoload = true
+					State.autoloadFile = nm
+					saveState()
 					local ok = cfgLoad(nm)
 					refreshProfileUI()
 					notify{
-						Title = (lang == "th") and "เลือกไฟล์แล้ว" or "File Selected",
-						Content = ok and (((lang == "th") and "โหลดค่าจาก '" or "Loaded '") .. nm .. "'") or nm,
+						Title = (lang == "th") and "โหลด + ตั้งอัตโนมัติแล้ว" or "Loaded & Auto-Load Set",
+						Content = ok and (((lang == "th") and "กำลังใช้งาน '" or "Active: '") .. nm .. "'") or nm,
 						Type = ok and "success" or "info",
 						Duration = 2.0,
 					}
@@ -4269,12 +4297,15 @@ function Library:CreateWindow(opts)
 			local ok, err = cfgSave(nm, "")
 			if ok then
 				activeProfile = nm
+				State.autoload = true
+				State.autoloadFile = nm
+				saveState()
 				nameBox.Text = ""
 				refreshProfileUI()
 			end
 			notify{
-				Title = ok and ((lang == "th") and "สร้างไฟล์แล้ว" or "File Created") or "Error",
-				Content = ok and (((lang == "th") and "สร้างและเลือก '" or "Created '") .. nm .. "'") or tostring(err or "No file API"),
+				Title = ok and ((lang == "th") and "สร้าง + โหลดอัตโนมัติแล้ว" or "Created & Auto-Load Set") or "Error",
+				Content = ok and (((lang == "th") and "เปิดใช้และเซฟตลอดที่ '" or "Active & auto-saving '") .. nm .. "'") or tostring(err or "No file API"),
 				Type = ok and "success" or "warning", Duration = 2.4,
 			}
 		end)
@@ -4607,21 +4638,7 @@ function Library:CreateWindow(opts)
 			task.wait(0.24)
 			if Gui.Parent then
 				runAutoLoad()
-				if autoHideOnRun then
-					autoHideFired = true
-					Root.Visible = false
-					OuterDecoLayer.Visible = false
-					ringsVisible(false)
-					pillShow(true)
-					notify{
-						Title = (lang == "th") and "ซ่อนอัตโนมัติ (ปุ่มเหลือง)" or "Auto-Minimized",
-						Content = (lang == "th") and "กดปุ่ม ZENITH ด้านบนเพื่อเปิดหน้าต่างอีกครั้ง" or "Tap the top pill to reopen",
-						Type = "info",
-						Duration = 2.8,
-					}
-				else
-					foldOpen()
-				end
+				foldOpen()
 			end
 		end)
 	end
