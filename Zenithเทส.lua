@@ -314,9 +314,13 @@ function Library:CreateWindow(opts)
 	local old = getParent():FindFirstChild(GUI_NAME)
 	if old then old:Destroy() end
 
-	-- Persistent state file (ZenithLite_<Name>_state.json)
-	local STATE_FILE = "ZenithLite_" .. CFG.Name .. "_state.json"
-	local CFG_FOLDER = opts.ConfigFolder or ("ZenithLite/" .. CFG.Name)
+	-- Persistent state file (ZenithLite_<Name>_state.json) — sanitize illegal filename chars (e.g. | : * ? " < >)
+	local SAFE_NAME = tostring(CFG.Name or "Zenith"):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+	if SAFE_NAME == "" then SAFE_NAME = "Zenith" end
+	local STATE_FILE = "ZenithLite_" .. SAFE_NAME .. "_state.json"
+	local rawCfgFolder = opts.ConfigFolder or ("ZenithLite/" .. SAFE_NAME)
+	local CFG_FOLDER = tostring(rawCfgFolder):gsub('[:*?"<>|%c]+', "_"):gsub("\\", "/"):gsub("/+", "/"):gsub("/$", "")
+	if CFG_FOLDER == "" then CFG_FOLDER = "ZenithLite/" .. SAFE_NAME end
 	local fsOK = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
 	local State = {}
 	if opts.PersistState ~= false and fsOK then
@@ -2420,31 +2424,80 @@ function Library:CreateWindow(opts)
 		end)
 	end
 
-	-- File Config Manager
+	-- File Config Manager (JSON-safe + sanitized paths for Windows/Android executors)
+	local function jsonSanitize(v, depth)
+		depth = depth or 0
+		if depth > 8 then return nil end
+		local tv = typeof and typeof(v) or type(v)
+		if tv == "boolean" or tv == "number" or tv == "string" then return v end
+		if tv == "Color3" then
+			return {__ztype = "Color3", r = v.R, g = v.G, b = v.B}
+		elseif tv == "EnumItem" then
+			return {__ztype = "EnumItem", enum = tostring(v.EnumType), name = v.Name}
+		elseif tv == "Vector2" then
+			return {__ztype = "Vector2", x = v.X, y = v.Y}
+		elseif tv == "Vector3" then
+			return {__ztype = "Vector3", x = v.X, y = v.Y, z = v.Z}
+		elseif tv == "table" then
+			local out = {}
+			for k, item in pairs(v) do
+				if type(k) == "string" or type(k) == "number" then
+					local sv = jsonSanitize(item, depth + 1)
+					if sv ~= nil then out[k] = sv end
+				end
+			end
+			return out
+		end
+		return nil
+	end
+	local function jsonRestore(v, depth)
+		depth = depth or 0
+		if depth > 8 or type(v) ~= "table" then return v end
+		if v.__ztype == "Color3" and type(v.r) == "number" then
+			return Color3.new(v.r, v.g or 0, v.b or 0)
+		elseif v.__ztype == "EnumItem" and type(v.enum) == "string" and type(v.name) == "string" then
+			local ok, e = pcall(function() return Enum[v.enum][v.name] end)
+			return ok and e or nil
+		elseif v.__ztype == "Vector2" and type(v.x) == "number" then
+			return Vector2.new(v.x, v.y or 0)
+		elseif v.__ztype == "Vector3" and type(v.x) == "number" then
+			return Vector3.new(v.x, v.y or 0, v.z or 0)
+		end
+		local out = {}
+		for k, item in pairs(v) do
+			out[k] = jsonRestore(item, depth + 1)
+		end
+		return out
+	end
 	local function ensureFolder(folderPath)
-		pcall(function()
-			if not (makefolder and isfolder) then return end
+		if type(makefolder) ~= "function" then return false end
+		local ok = pcall(function()
+			local norm = tostring(folderPath):gsub("\\", "/")
 			local acc = ""
-			for part in tostring(folderPath):gmatch("[^/\]+") do
+			for part in norm:gmatch("[^/]+") do
 				acc = (acc == "") and part or (acc .. "/" .. part)
-				if not isfolder(acc) then makefolder(acc) end
+				if type(isfolder) ~= "function" or not isfolder(acc) then
+					makefolder(acc)
+				end
 			end
 		end)
+		return ok
 	end
 	local function cfgPath(name)
-		local clean = tostring(name or "Default"):gsub('[/\:*?"<>|]', "_")
+		local clean = tostring(name or "Default"):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		if clean == "" then clean = "Default" end
 		return CFG_FOLDER .. "/" .. clean .. ".json"
 	end
 	local function listConfigs()
 		local out = {}
-		if not (fsOK and listfiles and isfolder) then return out end
+		if not (fsOK and type(listfiles) == "function") then return out end
 		pcall(function()
-			if isfolder(CFG_FOLDER) then
-				for _, f in ipairs(listfiles(CFG_FOLDER)) do
-					local nm = tostring(f):match("([^/\]+)$")
-					if nm and nm:sub(-5):lower() == ".json" then
-						table.insert(out, nm:sub(1, #nm - 5))
-					end
+			if type(isfolder) == "function" and not isfolder(CFG_FOLDER) then return end
+			for _, f in ipairs(listfiles(CFG_FOLDER)) do
+				local norm = tostring(f):gsub("\\", "/")
+				local nm = norm:match("([^/]+)$")
+				if nm and nm:sub(-5):lower() == ".json" then
+					table.insert(out, nm:sub(1, #nm - 5))
 				end
 			end
 		end)
@@ -2461,7 +2514,14 @@ function Library:CreateWindow(opts)
 	end
 	local function cfgSave(name, desc)
 		if not fsOK then return false, "Executor has no file API" end
-		local data = Window:GetAllFlags()
+		local cleanName = tostring(name or ""):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		if cleanName == "" then return false, "Invalid file name" end
+		local rawFlags = Window:GetAllFlags()
+		local data = {}
+		for k, v in pairs(rawFlags) do
+			local sv = jsonSanitize(v)
+			if sv ~= nil then data[tostring(k)] = sv end
+		end
 		local cleanDesc = tostring(desc or ""):gsub("^%s+", ""):gsub("%s+$", "")
 		data.__meta = {
 			theme = ThemeName,
@@ -2475,18 +2535,31 @@ function Library:CreateWindow(opts)
 			description = cleanDesc,
 		}
 		local ok, json = pcall(function() return HttpService:JSONEncode(data) end)
-		if not ok then return false, "JSON encode failed" end
+		if not ok then return false, "JSON encode failed: " .. tostring(json) end
 		ensureFolder(CFG_FOLDER)
-		local wok = pcall(writefile, cfgPath(name), json)
-		if wok then
-			State.activeConfig = name
-			saveState()
+		local path = cfgPath(cleanName)
+		local wok, werr = pcall(writefile, path, json)
+		if not wok then
+			-- Fallback: retry with flat filename if nested folder fails on this executor
+			local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cleanName .. ".json"
+			wok, werr = pcall(writefile, flatPath, json)
+			if not wok then return false, tostring(werr or "writefile failed") end
 		end
-		return wok
+		State.activeConfig = cleanName
+		if type(State.knownConfigs) ~= "table" then State.knownConfigs = {} end
+		State.knownConfigs[cleanName] = true
+		saveState()
+		return true
 	end
 	local function cfgLoad(name)
-		if not (fsOK and isfile(cfgPath(name))) then return false, "Config not found" end
-		local ok, data = pcall(function() return HttpService:JSONDecode(readfile(cfgPath(name))) end)
+		if not fsOK then return false, "Executor has no file API" end
+		local cleanName = tostring(name or ""):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		local path = cfgPath(cleanName)
+		if not isfile(path) then
+			local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cleanName .. ".json"
+			if isfile(flatPath) then path = flatPath else return false, "Config not found" end
+		end
+		local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
 		if not ok or type(data) ~= "table" then return false, "Corrupted JSON" end
 		if type(data.__meta) == "table" then
 			if data.__meta.theme and THEMES[data.__meta.theme] then setTheme(data.__meta.theme) end
@@ -2505,21 +2578,29 @@ function Library:CreateWindow(opts)
 		table.clear(pendingLoadedFlags)
 		for k, v in pairs(data) do
 			if k ~= "__meta" then
+				local rv = jsonRestore(v)
 				if flags[k] then
-					pcall(flags[k].set, v)
+					pcall(flags[k].set, rv)
 				else
-					pendingLoadedFlags[k] = v
+					pendingLoadedFlags[k] = rv
 				end
 			end
 		end
-		State.activeConfig = name
+		State.activeConfig = cleanName
 		saveState()
 		return true
 	end
 	local function cfgDelete(name)
-		if not (fsOK and delfile and isfile(cfgPath(name))) then return false end
-		local ok = pcall(delfile, cfgPath(name))
-		if ok and State.autoloadFile == name then State.autoloadFile = nil; saveState() end
+		if not (fsOK and type(delfile) == "function") then return false end
+		local cleanName = tostring(name or ""):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		local path = cfgPath(cleanName)
+		local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cleanName .. ".json"
+		local ok = false
+		if isfile(path) then ok = pcall(delfile, path) end
+		if isfile(flatPath) then local ok2 = pcall(delfile, flatPath); ok = ok or ok2 end
+		if type(State.knownConfigs) == "table" then State.knownConfigs[cleanName] = nil end
+		if State.autoloadFile == cleanName then State.autoloadFile = nil; State.autoload = false end
+		saveState()
 		return ok
 	end
 	local function exportCode(extraFn)
@@ -2792,7 +2873,8 @@ function Library:CreateWindow(opts)
 	local function runAutoLoad()
 		if State.autoload == false then return false end
 		local target = (type(State.autoloadFile) == "string" and State.autoloadFile ~= "") and State.autoloadFile or nil
-		if not target or not fsOK or not isfile(cfgPath(target)) then return false end
+		local alClean = tostring(target or ""):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		if not target or alClean == "" or not fsOK or not (isfile(cfgPath(alClean)) or isfile("ZenithLite_" .. SAFE_NAME .. "_" .. alClean .. ".json")) then return false end
 		if cfgLoad(target) then
 			if not autoLoadNotified then
 				autoLoadNotified = true
@@ -4077,13 +4159,23 @@ function Library:CreateWindow(opts)
 					for _, nm in ipairs(list) do addP(nm) end
 				end
 			end
-			if State.autoloadFile and State.autoloadFile ~= "" and fsOK and isfile(cfgPath(State.autoloadFile)) then
-				addP(State.autoloadFile)
+			if fsOK and type(State.knownConfigs) == "table" then
+				for nm, _ in pairs(State.knownConfigs) do
+					local cn = cleanCfgName(nm)
+					local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cn .. ".json"
+					if isfile(cfgPath(cn)) or isfile(flatPath) then addP(cn) end
+				end
 			end
+			if State.autoloadFile and State.autoloadFile ~= "" and fsOK then
+				local cn = cleanCfgName(State.autoloadFile)
+				local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cn .. ".json"
+				if isfile(cfgPath(cn)) or isfile(flatPath) then addP(cn) end
+			end
+			table.sort(out)
 			return out
 		end
 		local profiles = collectProfiles()
-		local activeProfile = (State.autoloadFile and isfile and fsOK and isfile(cfgPath(State.autoloadFile))) and State.autoloadFile or nil
+		local activeProfile = (State.autoloadFile and State.autoloadFile ~= "" and fsOK and (isfile(cfgPath(State.autoloadFile)) or isfile("ZenithLite_" .. SAFE_NAME .. "_" .. cleanCfgName(State.autoloadFile) .. ".json"))) and cleanCfgName(State.autoloadFile) or nil
 		local confirmDelOne = false
 		local confirmDelAll = false
 
@@ -4093,6 +4185,14 @@ function Library:CreateWindow(opts)
 				cfgSave(activeProfile, "")
 			end
 		end
+		task.spawn(function()
+			while not unloaded and Gui.Parent do
+				task.wait(3.0)
+				if not unloaded and Gui.Parent and activeProfile and fsOK then
+					pcall(cfgSave, activeProfile, "")
+				end
+			end
+		end)
 
 		-- Row 1: Name input + separate Create button
 		local createRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody})
