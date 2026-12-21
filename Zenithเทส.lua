@@ -2752,16 +2752,31 @@ function Library:CreateWindow(opts)
 			end
 		end)
 	end
+	local autoLoadNotified = false
+	local function runAutoLoad()
+		if State.autoload == false then return false end
+		local target = (type(State.autoloadFile) == "string" and State.autoloadFile ~= "") and State.autoloadFile or nil
+		if not target or not fsOK or not isfile(cfgPath(target)) then return false end
+		if cfgLoad(target) then
+			if not autoLoadNotified then
+				autoLoadNotified = true
+				notify{
+					Title = "Auto-Load",
+					Content = ((lang == "th") and "โหลดไฟล์อัตโนมัติ: " or "Auto-loaded: ") .. target,
+					Type = "success",
+					Duration = 2.4,
+				}
+			end
+			return true
+		end
+		return false
+	end
 	if opts.AntiAfk ~= false then setAntiAfk(true) end
 	task.delay(0.45, function()
 		if unloaded or not Gui.Parent then return end
 		applyTextScaleAll()
 		if lang == "th" then applyLanguageAll() end
-		if State.autoload == true and fsOK and State.autoloadFile and isfile(cfgPath(State.autoloadFile)) then
-			if cfgLoad(State.autoloadFile) then
-				notify{Title = "Auto-Load", Content = ((lang == "th") and "โหลดไฟล์อัตโนมัติ: " or "Auto-loaded: ") .. State.autoloadFile, Type = "success", Duration = 2.4}
-			end
-		end
+		runAutoLoad()
 		if not CFG.Loading then
 			tryAutoHideYellow()
 		end
@@ -4567,11 +4582,22 @@ function Library:CreateWindow(opts)
 			loaderObj.hide()
 			task.wait(0.24)
 			if Gui.Parent then
-				foldOpen()
-				if State.autoload == true and fsOK and State.autoloadFile and isfile(cfgPath(State.autoloadFile)) then
-					cfgLoad(State.autoloadFile)
+				runAutoLoad()
+				if autoHideOnRun then
+					autoHideFired = true
+					Root.Visible = false
+					OuterDecoLayer.Visible = false
+					ringsVisible(false)
+					pillShow(true)
+					notify{
+						Title = (lang == "th") and "ซ่อนอัตโนมัติ (ปุ่มเหลือง)" or "Auto-Minimized",
+						Content = (lang == "th") and "กดปุ่ม ZENITH ด้านบนเพื่อเปิดหน้าต่างอีกครั้ง" or "Tap the top pill to reopen",
+						Type = "info",
+						Duration = 2.8,
+					}
+				else
+					foldOpen()
 				end
-				tryAutoHideYellow()
 			end
 		end)
 	end
