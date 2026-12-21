@@ -2378,14 +2378,24 @@ function Library:CreateWindow(opts)
 		table.sort(out)
 		return out
 	end
-	local function cfgSave(name)
+	local function cfgGetDesc(name)
+		if not (fsOK and isfile(cfgPath(name))) then return "" end
+		local ok, data = pcall(function() return HttpService:JSONDecode(readfile(cfgPath(name))) end)
+		if ok and type(data) == "table" and type(data.__meta) == "table" and type(data.__meta.description) == "string" then
+			return data.__meta.description
+		end
+		return ""
+	end
+	local function cfgSave(name, desc)
 		if not fsOK then return false, "Executor has no file API" end
 		local data = Window:GetAllFlags()
+		local cleanDesc = tostring(desc or ""):gsub("^%s+", ""):gsub("%s+$", "")
 		data.__meta = {
 			theme = ThemeName,
 			uiStyle = uiStyle,
 			showTabNames = showTabNames,
 			glass = Glass,
+			description = cleanDesc,
 		}
 		local ok, json = pcall(function() return HttpService:JSONEncode(data) end)
 		if not ok then return false, "JSON encode failed" end
@@ -2585,6 +2595,13 @@ function Library:CreateWindow(opts)
 			new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}),
 		})
 		T{p = webCard, t = wOpts.Title or "Website", f = sans(W_.SemiBold), s = 12, c = "text", sz = UDim2.new(1, 0, 0, 16)}
+		if type(wOpts.Description) == "string" and wOpts.Description ~= "" then
+			new("TextLabel", {
+				LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1, Text = wOpts.Description, FontFace = sans(W_.Regular), TextSize = 10.2,
+				Tx = "sub", TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, Parent = webCard,
+			})
+		end
 		if url ~= "" then
 			local uLbl = T{p = webCard, t = url, f = mono(W_.Medium), s = 9.8, c = "mute", sz = UDim2.new(1, 0, 0, 14)}
 			uLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -2623,6 +2640,13 @@ function Library:CreateWindow(opts)
 		})
 		if wOpts.RightTitle then
 			T{p = rightCard, t = wOpts.RightTitle, f = sans(W_.SemiBold), s = 12, c = "text", sz = UDim2.new(1, 0, 0, 16)}
+		end
+		if type(wOpts.RightDescription) == "string" and wOpts.RightDescription ~= "" then
+			new("TextLabel", {
+				LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1, Text = wOpts.RightDescription, FontFace = sans(W_.Regular), TextSize = 10.2,
+				Tx = "sub", TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, Parent = rightCard,
+			})
 		end
 		if type(wOpts.RightCallback) == "function" then
 			local rb = new("TextButton", {
@@ -3934,9 +3958,19 @@ function Library:CreateWindow(opts)
 		}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})})
 		paint(nameBox, "PlaceholderColor3", "mute")
 
+		-- Row 3: Profile description / note input
+		local descRow = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody})
+		local descBox = new("TextBox", {
+			Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62,
+			Text = "", PlaceholderText = (lang == "th") and "ใส่คำอธิบายโปรไฟล์ (ไม่บังคับ)..." or "Description / note (optional)...",
+			ClearTextOnFocus = false, FontFace = sans(W_.Regular), TextSize = 10.4, Tx = "text",
+			TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = descRow,
+		}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})})
+		paint(descBox, "PlaceholderColor3", "mute")
+
 		-- Status label showing permanent auto-load lock
 		local lockLbl = T{
-			p = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Parent = cfgBody}),
+			p = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Parent = cfgBody}),
 			t = "", f = sans(W_.Regular), s = 9.8, c = "mute", sz = UDim2.fromScale(1, 1),
 		}
 		local function refreshProfileUI()
@@ -3952,6 +3986,7 @@ function Library:CreateWindow(opts)
 				activeProfile = profiles[1]
 			end
 			prBtn.Text = activeProfile
+			descBox.Text = cfgGetDesc(activeProfile)
 			if State.autoload == true and State.autoloadFile and State.autoloadFile ~= "" then
 				lockLbl.Text = ((lang == "th") and "ล็อกถาวรรอบถัดไป: " or "Auto-Load locked: ") .. State.autoloadFile
 			else
@@ -3960,6 +3995,7 @@ function Library:CreateWindow(opts)
 		end
 		table.insert(langCallbacks, function()
 			nameBox.PlaceholderText = (lang == "th") and "พิมพ์ชื่อโปรไฟล์ใหม่..." or "New profile name..."
+			descBox.PlaceholderText = (lang == "th") and "ใส่คำอธิบายโปรไฟล์ (ไม่บังคับ)..." or "Description / note (optional)..."
 			refreshProfileUI()
 		end)
 
@@ -3972,14 +4008,14 @@ function Library:CreateWindow(opts)
 		end)
 
 		-- Row 4: Permanent Auto-Load toggle (locks selected profile until user turns off)
-		mkToggleRow(cfgBody, 4, "Auto Load Profile", State.autoload == true, function(v)
+		mkToggleRow(cfgBody, 5, "Auto Load Profile", State.autoload == true, function(v)
 			if v then
 				local target = cleanCfgName(nameBox.Text)
 				if target == "" then target = activeProfile end
 				activeProfile = target
 				State.autoload = true
 				State.autoloadFile = target
-				cfgSave(target)
+				cfgSave(target, descBox.Text)
 				saveState()
 				notify{Title = "Auto-Load Locked", Content = "Will auto-load '" .. target .. "' every session", Type = "success", Duration = 2.6}
 			else
@@ -3991,7 +4027,7 @@ function Library:CreateWindow(opts)
 		end)
 
 		-- Row 5: Save / Load buttons
-		local cBtns = new("Frame", {LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody}, {
+		local cBtns = new("Frame", {LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}),
 		})
 		local saveB = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), BackgroundColor3 = rgb(232, 235, 240), Text = "Save", FontFace = sans(W_.SemiBold), TextSize = 11, TextColor3 = rgb(12, 14, 18), AutoButtonColor = false, BorderSizePixel = 0, Parent = cBtns}, {round(7)})
@@ -4000,7 +4036,7 @@ function Library:CreateWindow(opts)
 		saveB.MouseButton1Click:Connect(function()
 			local typed = cleanCfgName(nameBox.Text)
 			local target = (typed ~= "") and typed or activeProfile
-			local ok, err = cfgSave(target)
+			local ok, err = cfgSave(target, descBox.Text)
 			if ok then
 				activeProfile = target
 				nameBox.Text = ""
@@ -4018,7 +4054,7 @@ function Library:CreateWindow(opts)
 		end)
 
 		-- Row 6: Copy ZUI1 Code / Delete Profile
-		local shareRow = new("Frame", {LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody}, {
+		local shareRow = new("Frame", {LayoutOrder = 7, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}),
 		})
 		local copyCodeB = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), Bg = "row", Tr = "rowTr", Text = "Copy ZUI1 Code", FontFace = sans(W_.Medium), TextSize = 10.6, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = shareRow}, {round(7), stroke("line", 1, C.lineTr)})
