@@ -173,7 +173,28 @@ local THEME_META = {
 }
 local THEME_ORDER = {"Classic", "Halloween", "Christmas", "Hacker", "Xianxia"}
 
-local Library = {Version = "2.3.0", Themes = THEMES, ThemeMeta = THEME_META, ThemeOrder = THEME_ORDER, Assets = THEME_ASSETS, Icons = LUCIDE}
+local Library = {Version = "2.4.0", Themes = THEMES, ThemeMeta = THEME_META, ThemeOrder = THEME_ORDER, Assets = THEME_ASSETS, Icons = LUCIDE, _Locked = false, _AuthSecret = nil, _AuthValidator = nil}
+function Library.Lock(secretOrValidator)
+	Library._Locked = true
+	if type(secretOrValidator) == "function" then
+		Library._AuthValidator = secretOrValidator
+		Library._AuthSecret = nil
+	else
+		Library._AuthSecret = tostring(secretOrValidator or "")
+		Library._AuthValidator = nil
+	end
+	return Library
+end
+function Library.Unlock()
+	Library._Locked = false
+	Library._AuthSecret = nil
+	Library._AuthValidator = nil
+end
+function Library.ResolveUrl(url)
+	local s = tostring(url or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if s ~= "" and not s:match("^https?://") then s = "https://" .. s end
+	return s
+end
 
 -- Register custom theme (inherits missing keys from Classic)
 function Library.AddTheme(name, palette, meta)
@@ -294,6 +315,23 @@ function Library:CreateWindow(opts)
 
 	local GUI_NAME = "ZenithLite_" .. CFG.Name
 	local _env = (getgenv and getgenv()) or _G
+	local isAuthorized = true
+	local mustAuth = Library._Locked or (opts.RequireAuth == true)
+	if mustAuth then
+		local token = opts.AuthToken or _env.__ZenithAuthToken
+		if type(Library._AuthValidator) == "function" then
+			local ok, res = pcall(Library._AuthValidator, token, _env, opts)
+			isAuthorized = (ok and res == true)
+		elseif type(Library._AuthSecret) == "string" and Library._AuthSecret ~= "" then
+			isAuthorized = (type(token) == "string" and token == Library._AuthSecret)
+		else
+			isAuthorized = (_env.__ZenithLiteAuthorized == true)
+		end
+		if not isAuthorized then
+			warn("[ZenithLite] Blocked unauthorized CreateWindow call. Verify key/session first.")
+			return nil, "UNAUTHORIZED"
+		end
+	end
 	_env.__ZenithLiteActive = _env.__ZenithLiteActive or {}
 	local prevWin = _env.__ZenithLiteActive[GUI_NAME]
 	if prevWin and type(prevWin.Destroy) == "function" then
@@ -1852,14 +1890,19 @@ function Library:CreateWindow(opts)
 	end
 	local function applyTextScaleTo(o)
 		if not isTextObj(o) then return end
-		local base = baseTextSizes[o]
+		if o.TextScaled then return end
+		local attr = o:GetAttribute("_zBaseTS")
+		local base = (type(attr) == "number" and attr > 0) and attr or baseTextSizes[o]
 		if not base then
 			base = o.TextSize
 			if base <= 0 then return end
 			baseTextSizes[o] = base
+			pcall(function() o:SetAttribute("_zBaseTS", base) end)
+		else
+			baseTextSizes[o] = base
 		end
-		local scaled = math.max(8, math.round(base * textScale * 2) / 2)
-		if math.abs(o.TextSize - scaled) > 0.01 then
+		local scaled = math.max(9, math.floor(base * textScale + 0.5))
+		if o.TextSize ~= scaled then
 			o.TextSize = scaled
 		end
 	end
@@ -2521,8 +2564,87 @@ function Library:CreateWindow(opts)
 		saveState()
 	end
 	function Window:GetAutoHide() return autoHideOnRun end
+	function Window:IsAuthorized() return isAuthorized end
+	function Window:CopyText(str) return Library.CopyText(str) end
+	function Window:AddWebsitePair(parent, order, wOpts)
+		wOpts = wOpts or {}
+		local url = Library.ResolveUrl(wOpts.Url or wOpts.Website or "")
+		local row = new("Frame", {
+			LayoutOrder = order or 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1, Parent = parent,
+		}, {
+			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder}),
+		})
+		-- Left: Website card
+		local webCard = new("Frame", {
+			LayoutOrder = 1, Size = UDim2.new(0.5, -5, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			Bg = "sec", Tr = "secTr", BorderSizePixel = 0, Parent = row,
+		}, {
+			round(L.R_CARD), stroke("line", 1, C.lineTr),
+			new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10)}),
+			new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}),
+		})
+		T{p = webCard, t = wOpts.Title or "Website", f = sans(W_.SemiBold), s = 12, c = "text", sz = UDim2.new(1, 0, 0, 16)}
+		if url ~= "" then
+			local uLbl = T{p = webCard, t = url, f = mono(W_.Medium), s = 9.8, c = "mute", sz = UDim2.new(1, 0, 0, 14)}
+			uLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		end
+		local wBtnRow = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, Parent = webCard}, {
+			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6)}),
+		})
+		local copyB = new("TextButton", {
+			Size = UDim2.new(type(wOpts.OnOpen) == "function" and 0.5 or 1, type(wOpts.OnOpen) == "function" and -3 or 0, 1, 0),
+			Bg = "row", Tr = "rowTr", Text = wOpts.CopyText or ((lang == "th") and "คัดลอกลิงก์" or "Copy URL"),
+			FontFace = sans(W_.SemiBold), TextSize = 10.2, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = wBtnRow,
+		}, {round(6), stroke("line", 1, C.lineTr)})
+		mkBounce(copyB)
+		copyB.MouseButton1Click:Connect(function()
+			if url ~= "" then
+				local ok = Library.CopyText(url)
+				notify{Title = wOpts.Title or "Website", Content = ok and ("Copied: " .. url) or url, Type = ok and "success" or "info", Duration = 2.4}
+			end
+		end)
+		if type(wOpts.OnOpen) == "function" then
+			local openB = new("TextButton", {
+				Size = UDim2.new(0.5, -3, 1, 0), BackgroundColor3 = C.accent, Text = wOpts.OpenText or ((lang == "th") and "เปิด" or "Open"),
+				FontFace = sans(W_.SemiBold), TextSize = 10.2, TextColor3 = rgb(12, 14, 18), AutoButtonColor = false, BorderSizePixel = 0, Parent = wBtnRow,
+			}, {round(6)})
+			mkBounce(openB)
+			openB.MouseButton1Click:Connect(function() pcall(wOpts.OnOpen, url) end)
+		end
+		-- Right: Partner slot for normal functions / toggles / buttons
+		local rightCard = new("Frame", {
+			LayoutOrder = 2, Size = UDim2.new(0.5, -5, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			Bg = "sec", Tr = "secTr", BorderSizePixel = 0, Parent = row,
+		}, {
+			round(L.R_CARD), stroke("line", 1, C.lineTr),
+			new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10)}),
+			new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}),
+		})
+		if wOpts.RightTitle then
+			T{p = rightCard, t = wOpts.RightTitle, f = sans(W_.SemiBold), s = 12, c = "text", sz = UDim2.new(1, 0, 0, 16)}
+		end
+		if type(wOpts.RightCallback) == "function" then
+			local rb = new("TextButton", {
+				LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = rgb(232, 235, 240),
+				Text = wOpts.RightButtonText or "Run", FontFace = sans(W_.SemiBold), TextSize = 10.4,
+				TextColor3 = rgb(12, 14, 18), AutoButtonColor = false, BorderSizePixel = 0, Parent = rightCard,
+			}, {round(6)})
+			mkBounce(rb)
+			rb.MouseButton1Click:Connect(function() pcall(wOpts.RightCallback) end)
+		end
+		return row, webCard, rightCard
+	end
 	function Window:SetKeyLabel(str) keyCustomText = (type(str) == "string" and str ~= "") and str or nil; paintKeyTimer() end
 	function Window:Destroy() if Gui and Gui.Parent then Gui:Destroy() end end
+
+	-- Apply default textScale immediately on next frame so UI never flashes small then jumps big
+	task.defer(function()
+		if not unloaded and Gui.Parent then
+			applyTextScaleAll()
+			if lang == "th" then applyLanguageAll() end
+		end
+	end)
 
 	-- Manual config only (no background auto-save). Optional Auto-Load runs ONLY if user explicitly enables it.
 	if opts.AntiAfk ~= false then setAntiAfk(true) end
@@ -3738,9 +3860,9 @@ function Library:CreateWindow(opts)
 		local tsMinus = new("TextButton", {Size = UDim2.new(0, 30, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.94, Text = "A-", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = tsSeg}, {round(5)})
 		local tsVal = new("TextLabel", {Size = UDim2.new(1, -64, 1, 0), Position = UDim2.fromOffset(32, 0), BackgroundTransparency = 1, Text = tostring(math.round(textScale * 100)) .. "%", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = "text", Parent = tsSeg})
 		local tsPlus = new("TextButton", {Size = UDim2.new(0, 30, 1, -4), Position = UDim2.new(1, -32, 0, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.94, Text = "A+", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = tsSeg}, {round(5)})
-		baseTextSizes[tsMinus] = 10
-		baseTextSizes[tsVal] = 10
-		baseTextSizes[tsPlus] = 10
+		baseTextSizes[tsMinus] = 10; pcall(function() tsMinus:SetAttribute("_zBaseTS", 10) end)
+		baseTextSizes[tsVal] = 10; pcall(function() tsVal:SetAttribute("_zBaseTS", 10) end)
+		baseTextSizes[tsPlus] = 10; pcall(function() tsPlus:SetAttribute("_zBaseTS", 10) end)
 		table.insert(textScaleLabels, function(pct) if tsVal.Parent then tsVal.Text = pct end end)
 		mkBounce(tsMinus); mkBounce(tsPlus)
 		tsMinus.MouseButton1Click:Connect(function() setTextScale(textScale - 0.05) end)
@@ -3764,31 +3886,139 @@ function Library:CreateWindow(opts)
 			saveState()
 		end)
 
-		-- RIGHT 1: Configuration Profiles
+		-- RIGHT 1: Configuration Profiles (Create / Name / Select / Save / Permanent Auto-Load)
 		local cfgBody = makeSecS(rightCol, 1, "book-open", "Configuration")
-		local profiles = {"Default", "Combat", "Farming", "Stealth"}
+		local function cleanCfgName(raw)
+			local s = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
+			s = s:gsub("[%c\\/:*?\"<>|]+", "_")
+			return s
+		end
+		local function collectProfiles()
+			local seen, out = {}, {}
+			local function addP(nm)
+				nm = cleanCfgName(nm)
+				if nm ~= "" and not seen[nm] then
+					seen[nm] = true
+					table.insert(out, nm)
+				end
+			end
+			addP("Default")
+			if State.autoloadFile then addP(State.autoloadFile) end
+			if type(cfgList) == "function" then
+				local ok, list = pcall(cfgList)
+				if ok and type(list) == "table" then
+					for _, nm in ipairs(list) do addP(nm) end
+				end
+			end
+			return out
+		end
+		local profiles = collectProfiles()
+		local activeProfile = (State.autoloadFile and State.autoloadFile ~= "") and State.autoloadFile or profiles[1]
 		local pIdx = 1
+		for i, nm in ipairs(profiles) do
+			if nm == activeProfile then pIdx = i; break end
+		end
+
+		-- Row 1: Select saved profile
 		local prRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Parent = cfgBody})
-		T{p = prRow, t = "Profile", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.45, 0, 1, 0)}
-		local prBtn = new("TextButton", {Size = UDim2.fromOffset(112, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, Text = profiles[1], FontFace = sans(W_.Medium), TextSize = 10.5, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = prRow}, {round(6), stroke("line", 1, C.lineTr)})
+		T{p = prRow, t = "Profile", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.42, 0, 1, 0)}
+		local prBtn = new("TextButton", {Size = UDim2.fromOffset(128, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, Text = activeProfile, FontFace = sans(W_.Medium), TextSize = 10.5, Tx = "text", TextTruncate = Enum.TextTruncate.AtEnd, AutoButtonColor = false, BorderSizePixel = 0, Parent = prRow}, {round(6), stroke("line", 1, C.lineTr)})
+
+		-- Row 2: Type custom profile name to create / save
+		local nameRow = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody})
+		local nameBox = new("TextBox", {
+			Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62,
+			Text = "", PlaceholderText = (lang == "th") and "พิมพ์ชื่อโปรไฟล์ใหม่..." or "New profile name...",
+			ClearTextOnFocus = false, FontFace = sans(W_.Medium), TextSize = 10.8, Tx = "text",
+			TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = nameRow,
+		}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})})
+		paint(nameBox, "PlaceholderColor3", "mute")
+
+		-- Status label showing permanent auto-load lock
+		local lockLbl = T{
+			p = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Parent = cfgBody}),
+			t = "", f = sans(W_.Regular), s = 9.8, c = "mute", sz = UDim2.fromScale(1, 1),
+		}
+		local function refreshProfileUI()
+			profiles = collectProfiles()
+			local found = nil
+			for i, nm in ipairs(profiles) do
+				if nm == activeProfile then found = i; break end
+			end
+			if found then
+				pIdx = found
+			else
+				pIdx = 1
+				activeProfile = profiles[1]
+			end
+			prBtn.Text = activeProfile
+			if State.autoload == true and State.autoloadFile and State.autoloadFile ~= "" then
+				lockLbl.Text = ((lang == "th") and "ล็อกถาวรรอบถัดไป: " or "Auto-Load locked: ") .. State.autoloadFile
+			else
+				lockLbl.Text = (lang == "th") and "ยังไม่ได้ล็อกโปรไฟล์ถาวร" or "Auto-Load: Off (manual load)"
+			end
+		end
+		table.insert(langCallbacks, function()
+			nameBox.PlaceholderText = (lang == "th") and "พิมพ์ชื่อโปรไฟล์ใหม่..." or "New profile name..."
+			refreshProfileUI()
+		end)
+
 		mkBounce(prBtn)
-		prBtn.MouseButton1Click:Connect(function() pIdx = (pIdx % #profiles) + 1; prBtn.Text = profiles[pIdx] end)
-		mkToggleRow(cfgBody, 2, "Auto Load Profile", State.autoload == true, function(v) State.autoload = v; saveState() end)
-		local cBtns = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody}, {
+		prBtn.MouseButton1Click:Connect(function()
+			profiles = collectProfiles()
+			pIdx = (pIdx % #profiles) + 1
+			activeProfile = profiles[pIdx]
+			refreshProfileUI()
+		end)
+
+		-- Row 4: Permanent Auto-Load toggle (locks selected profile until user turns off)
+		mkToggleRow(cfgBody, 4, "Auto Load Profile", State.autoload == true, function(v)
+			if v then
+				local target = cleanCfgName(nameBox.Text)
+				if target == "" then target = activeProfile end
+				activeProfile = target
+				State.autoload = true
+				State.autoloadFile = target
+				cfgSave(target)
+				saveState()
+				notify{Title = "Auto-Load Locked", Content = "Will auto-load '" .. target .. "' every session", Type = "success", Duration = 2.6}
+			else
+				State.autoload = false
+				saveState()
+				notify{Title = "Auto-Load Off", Content = "Permanent profile lock removed", Type = "info", Duration = 2.2}
+			end
+			refreshProfileUI()
+		end)
+
+		-- Row 5: Save / Load buttons
+		local cBtns = new("Frame", {LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}),
 		})
 		local saveB = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), BackgroundColor3 = rgb(232, 235, 240), Text = "Save", FontFace = sans(W_.SemiBold), TextSize = 11, TextColor3 = rgb(12, 14, 18), AutoButtonColor = false, BorderSizePixel = 0, Parent = cBtns}, {round(7)})
 		local loadB = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), Bg = "row", Tr = "rowTr", Text = "Load", FontFace = sans(W_.SemiBold), TextSize = 11, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = cBtns}, {round(7), stroke("line", 1, C.lineTr)})
 		mkBounce(saveB); mkBounce(loadB)
 		saveB.MouseButton1Click:Connect(function()
-			local ok, err = cfgSave(profiles[pIdx])
-			notify{Title = ok and "Config Saved" or "Save Failed", Content = ok and ("Saved '" .. profiles[pIdx] .. "' to file") or tostring(err or "No filesystem"), Type = ok and "success" or "warning", Duration = 2.4}
+			local typed = cleanCfgName(nameBox.Text)
+			local target = (typed ~= "") and typed or activeProfile
+			local ok, err = cfgSave(target)
+			if ok then
+				activeProfile = target
+				nameBox.Text = ""
+				if State.autoload == true then
+					State.autoloadFile = target
+					saveState()
+				end
+				refreshProfileUI()
+			end
+			notify{Title = ok and "Config Saved" or "Save Failed", Content = ok and ("Saved '" .. target .. "'" .. (State.autoload and " (locked)" or "")) or tostring(err or "No filesystem"), Type = ok and "success" or "warning", Duration = 2.4}
 		end)
 		loadB.MouseButton1Click:Connect(function()
-			local ok, err = cfgLoad(profiles[pIdx])
-			notify{Title = ok and "Config Loaded" or "Load Failed", Content = ok and ("Loaded '" .. profiles[pIdx] .. "'") or tostring(err or "File not found"), Type = ok and "success" or "warning", Duration = 2.4}
+			local ok, err = cfgLoad(activeProfile)
+			notify{Title = ok and "Config Loaded" or "Load Failed", Content = ok and ("Loaded '" .. activeProfile .. "'") or tostring(err or "File not found"), Type = ok and "success" or "warning", Duration = 2.4}
 		end)
-		local shareRow = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody}, {
+
+		-- Row 6: Copy ZUI1 Code / Delete Profile
+		local shareRow = new("Frame", {LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}),
 		})
 		local copyCodeB = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), Bg = "row", Tr = "rowTr", Text = "Copy ZUI1 Code", FontFace = sans(W_.Medium), TextSize = 10.6, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = shareRow}, {round(7), stroke("line", 1, C.lineTr)})
@@ -3801,9 +4031,17 @@ function Library:CreateWindow(opts)
 			if not copied then print("[ZenithLite Share Code]: " .. code) end
 		end)
 		delCfgB.MouseButton1Click:Connect(function()
-			local ok = cfgDelete(profiles[pIdx])
-			notify{Title = ok and "Deleted" or "Delete Failed", Content = ok and ("Deleted '" .. profiles[pIdx] .. "'") or "Profile file not found", Type = ok and "info" or "warning", Duration = 2.2}
+			local target = activeProfile
+			local ok = cfgDelete(target)
+			if ok and State.autoloadFile == target then
+				State.autoload = false
+				State.autoloadFile = nil
+				saveState()
+			end
+			refreshProfileUI()
+			notify{Title = ok and "Deleted" or "Delete Failed", Content = ok and ("Deleted '" .. target .. "'") or "Profile file not found", Type = ok and "info" or "warning", Duration = 2.2}
 		end)
+		refreshProfileUI()
 
 		-- RIGHT 3: Utilities (Anti-AFK, Auto-rejoin, FPS Boost, Rejoin, Server Hop, Copy IDs)
 		local utilBody = makeSecS(rightCol, 3, "shield", "Utilities")
