@@ -1625,7 +1625,8 @@ function Library:CreateWindow(opts)
 				tweenE(outerSc, 0.32, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 			end
 		end)
-		t:Play(); t.Completed:Wait()
+		t:Play()
+		task.wait(0.34)
 		Inner.Position = UDim2.fromScale(0.5, 0.5)
 		ringsVisible(true)
 		folding = false
@@ -1742,7 +1743,9 @@ function Library:CreateWindow(opts)
 	end
 
 	Root.Visible = false
-	task.spawn(foldOpen)
+	if not CFG.Loading then
+		task.spawn(foldOpen)
+	end
 
 
 	----------------------------------------------------------------
@@ -4365,8 +4368,23 @@ function Library:CreateWindow(opts)
 			task.wait(0.26)
 			loaderObj.hide()
 			task.wait(0.24)
-			if Gui.Parent then
-				foldOpen()
+			if Gui.Parent and not unloaded then
+				local waitT = 0
+				while folding and waitT < 0.8 do task.wait(0.05); waitT += 0.05 end
+				folding = false
+				if not autoHideOnRun then
+					foldOpen()
+					if not Root.Visible and Gui.Parent then
+						Root.Visible = true
+						OuterDecoLayer.Visible = true
+						Main.Size = UDim2.fromScale(1, 1)
+						Main.Position = UDim2.fromScale(0.5, 0.5)
+						Inner.Position = UDim2.fromScale(0.5, 0.5)
+						winOpenSc.Scale = 1
+						outerSc.Scale = 1
+						ringsVisible(true)
+					end
+				end
 			end
 		end)
 	end
