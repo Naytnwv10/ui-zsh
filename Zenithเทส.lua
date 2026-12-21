@@ -4055,7 +4055,7 @@ function Library:CreateWindow(opts)
 		end)
 		table.insert(autoHideSyncFns, setAutoHideVisual)
 
-		-- RIGHT 1: Simple Config Manager (matched 1:1 to approved prototype)
+		-- RIGHT 1: Ultra-Simple Config Manager (Create / Select / Save / Delete / Delete All — Auto-Load built in)
 		local cfgBody = makeSecS(rightCol, 1, "book-open", "Configuration")
 		local function cleanCfgName(raw)
 			local s = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -4083,30 +4083,22 @@ function Library:CreateWindow(opts)
 			return out
 		end
 		local profiles = collectProfiles()
-		local activeProfile = (State.autoload == true and State.autoloadFile and isfile and fsOK and isfile(cfgPath(State.autoloadFile))) and State.autoloadFile or nil
-		local confirmDelAll = false
+		local activeProfile = (State.autoloadFile and isfile and fsOK and isfile(cfgPath(State.autoloadFile))) and State.autoloadFile or nil
 		local confirmDelOne = false
+		local confirmDelAll = false
 
-		-- Wire persistent auto-save to active profile (never auto-close)
+		-- Auto-save active file periodically so changes stay synced
 		autoSaveHook = function()
 			if not unloaded and Gui.Parent and activeProfile and fsOK then
 				cfgSave(activeProfile, "")
 			end
 		end
-		task.spawn(function()
-			while not unloaded and Gui.Parent do
-				task.wait(3.0)
-				if not unloaded and Gui.Parent and activeProfile and fsOK then
-					cfgSave(activeProfile, "")
-				end
-			end
-		end)
 
-		-- Row 1: Name input + Create File button
+		-- Row 1: Name input + separate Create button
 		local createRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody})
 		local nameBox = new("TextBox", {
 			Size = UDim2.new(1, -86, 1, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.58,
-			Text = "", PlaceholderText = (lang == "th") and "พิมพ์ชื่อไฟล์ เช่น หลัก, ฟาร์ม..." or "New file name...",
+			Text = "", PlaceholderText = (lang == "th") and "ชื่อไฟล์..." or "File name...",
 			ClearTextOnFocus = false, FontFace = sans(W_.Medium), TextSize = 10.6, Tx = "text",
 			TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = createRow,
 		}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})})
@@ -4114,29 +4106,14 @@ function Library:CreateWindow(opts)
 		local createB = new("TextButton", {
 			Size = UDim2.fromOffset(78, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
 			BackgroundColor3 = C.accent, Text = (lang == "th") and "+ สร้างไฟล์" or "+ Create",
-			FontFace = sans(W_.Bold), TextSize = 10.5, TextColor3 = C.accentFg,
+			FontFace = sans(W_.Bold), TextSize = 10.6, TextColor3 = C.accentFg,
 			AutoButtonColor = false, BorderSizePixel = 0, Parent = createRow,
 		}, {round(7)})
 		mkBounce(createB)
 
-		-- Row 2: Auto-Load status banner
-		local autoBanner = new("Frame", {
-			LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 24),
-			Bg = "row", Tr = "rowTr", BorderSizePixel = 0, Parent = cfgBody,
-		}, {round(7), stroke("line", 1, C.lineTr)})
-		local autoDot = new("Frame", {
-			Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0),
-			BackgroundColor3 = C.mute, BorderSizePixel = 0, Parent = autoBanner,
-		}, {round("full")})
-		local autoStatusLbl = T{
-			p = autoBanner, t = "", f = sans(W_.Regular), s = 9.8, c = "sub",
-			pos = UDim2.fromOffset(21, 0), sz = UDim2.new(1, -28, 1, 0),
-		}
-		autoStatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
-
-		-- Row 3: Selectable File List (ScrollingFrame)
+		-- Row 2: Clickable File List (selected file automatically auto-loads!)
 		local listFrame = new("ScrollingFrame", {
-			LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 112),
+			LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 126),
 			BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.72,
 			BorderSizePixel = 0, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollBarThickness = 3, ScrollBarImageColor3 = Color3.new(1, 1, 1), ScrollBarImageTransparency = 0.80,
@@ -4147,35 +4124,28 @@ function Library:CreateWindow(opts)
 			new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}),
 		})
 
-		-- Row 4: Save & Set Auto-Load
-		local actionRow1 = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 29), BackgroundTransparency = 1, Parent = cfgBody}, {
-			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7)}),
-		})
+		-- Row 3: Separate Save button (full width, super clear)
 		local saveB = new("TextButton", {
-			Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = C.accent,
-			Text = (lang == "th") and "บันทึก" or "Save", FontFace = sans(W_.Bold), TextSize = 10.8,
-			TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow1,
+			LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 30),
+			BackgroundColor3 = C.accent,
+			Text = (lang == "th") and "บันทึก" or "Save", FontFace = sans(W_.Bold), TextSize = 11.2,
+			TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = cfgBody,
 		}, {round(7)})
-		local setAutoB = new("TextButton", {
-			Size = UDim2.new(0.5, -3.5, 1, 0), Bg = "row", Tr = "rowTr",
-			Text = (lang == "th") and "ตั้งโหลดอัตโนมัติ" or "Set Auto-Load", FontFace = sans(W_.SemiBold), TextSize = 10.2,
-			Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow1,
-		}, {round(7), stroke("line", 1, C.lineTr)})
-		mkBounce(saveB); mkBounce(setAutoB)
+		mkBounce(saveB)
 
-		-- Row 5: Delete Selected & Delete All
-		local actionRow2 = new("Frame", {LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 27), BackgroundTransparency = 1, Parent = cfgBody}, {
+		-- Row 4: Delete Selected & Delete All
+		local delRow = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7)}),
 		})
 		local delOneB = new("TextButton", {
 			Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = rgb(248, 113, 113), BackgroundTransparency = 0.90,
-			Text = (lang == "th") and "ลบไฟล์ที่เลือก" or "Delete Selected", FontFace = sans(W_.SemiBold), TextSize = 10.2,
-			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow2,
+			Text = (lang == "th") and "ลบที่เลือก" or "Delete Selected", FontFace = sans(W_.SemiBold), TextSize = 10.4,
+			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = delRow,
 		}, {round(7), stroke(rgb(248, 113, 113), 1, 0.68)})
 		local delAllB = new("TextButton", {
 			Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = rgb(248, 113, 113), BackgroundTransparency = 0.90,
-			Text = (lang == "th") and "ลบทั้งหมด" or "Delete All", FontFace = sans(W_.SemiBold), TextSize = 10.2,
-			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow2,
+			Text = (lang == "th") and "ลบทั้งหมด" or "Delete All", FontFace = sans(W_.SemiBold), TextSize = 10.4,
+			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = delRow,
 		}, {round(7), stroke(rgb(248, 113, 113), 1, 0.68)})
 		mkBounce(delOneB); mkBounce(delAllB)
 
@@ -4187,28 +4157,13 @@ function Library:CreateWindow(opts)
 			end
 			if not stillExists then activeProfile = nil end
 
-			local isAutoActive = (State.autoload == true and State.autoloadFile and State.autoloadFile ~= "")
-			if isAutoActive then
-				autoDot.BackgroundColor3 = C.ok
-				autoStatusLbl.Text = ((lang == "th") and "โหลดอัตโนมัติ: " or "Auto-Load: ") .. State.autoloadFile
-			else
-				autoDot.BackgroundColor3 = C.mute
-				autoStatusLbl.Text = (lang == "th") and "ยังไม่ได้ตั้งไฟล์โหลดอัตโนมัติ" or "No Auto-Load file set"
-			end
-
-			if activeProfile and State.autoload == true and State.autoloadFile == activeProfile then
-				setAutoB.Text = (lang == "th") and "ยกเลิกอัตโนมัติ" or "Unset Auto-Load"
-			else
-				setAutoB.Text = (lang == "th") and "ตั้งโหลดอัตโนมัติ" or "Set Auto-Load"
-			end
-
-			saveB.Text = (lang == "th") and "บันทึก" or "Save"
 			createB.Text = (lang == "th") and "+ สร้างไฟล์" or "+ Create"
+			saveB.Text = (lang == "th") and "บันทึก" or "Save"
 			delOneB.Text = confirmDelOne
-				and ((lang == "th") and "ยืนยันลบไฟล์นี้?" or "Confirm Delete?")
-				or ((lang == "th") and "ลบไฟล์ที่เลือก" or "Delete Selected")
+				and ((lang == "th") and "ยืนยันลบ?" or "Confirm?")
+				or ((lang == "th") and "ลบที่เลือก" or "Delete Selected")
 			delAllB.Text = confirmDelAll
-				and ((lang == "th") and "ยืนยันลบทั้งหมด?" or "Confirm All?")
+				and ((lang == "th") and "ยืนยันลบหมด?" or "Confirm All?")
 				or ((lang == "th") and "ลบทั้งหมด" or "Delete All")
 
 			for _, ch in ipairs(listFrame:GetChildren()) do
@@ -4218,18 +4173,17 @@ function Library:CreateWindow(opts)
 			if #profiles == 0 then
 				T{
 					p = listFrame,
-					t = (lang == "th") and "ยังไม่มีไฟล์ — พิมพ์ชื่อด้านบนแล้วกด '+ สร้างไฟล์'" or "No files yet — type a name and tap '+ Create'",
+					t = (lang == "th") and "ยังไม่มีไฟล์ — ใส่ชื่อแล้วกด + สร้างไฟล์" or "No files — type a name & tap + Create",
 					f = sans(W_.Regular), s = 10, c = "mute", xa = Enum.TextXAlignment.Center,
-					sz = UDim2.new(1, 0, 0, 96),
+					sz = UDim2.new(1, 0, 0, 110),
 				}
 				return
 			end
 
 			for idx, nm in ipairs(profiles) do
 				local isSel = (nm == activeProfile)
-				local isAuto = (State.autoload == true and State.autoloadFile == nm)
 				local row = new("TextButton", {
-					LayoutOrder = idx, Size = UDim2.new(1, 0, 0, 29),
+					LayoutOrder = idx, Size = UDim2.new(1, 0, 0, 30),
 					BackgroundColor3 = isSel and C.accent or rgb(255, 255, 255),
 					BackgroundTransparency = isSel and 0.87 or 0.955,
 					Text = "", AutoButtonColor = false, BorderSizePixel = 0, Parent = listFrame,
@@ -4245,12 +4199,12 @@ function Library:CreateWindow(opts)
 				end
 
 				local nmLbl = T{
-					p = row, t = nm, f = sans(isSel and W_.Bold or W_.Medium), s = 10.6, c = "text",
-					pos = UDim2.fromOffset(28, 0), sz = UDim2.new(1, isAuto and -76 or -34, 1, 0),
+					p = row, t = nm, f = sans(isSel and W_.Bold or W_.Medium), s = 10.8, c = "text",
+					pos = UDim2.fromOffset(28, 0), sz = UDim2.new(1, isSel and -74 or -34, 1, 0),
 				}
 				nmLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-				if isAuto then
+				if isSel then
 					local badge = new("Frame", {
 						Size = UDim2.fromOffset(38, 16), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0),
 						BackgroundColor3 = C.ok, BackgroundTransparency = 0.82, BorderSizePixel = 0, Parent = row,
@@ -4268,8 +4222,8 @@ function Library:CreateWindow(opts)
 					local ok = cfgLoad(nm)
 					refreshProfileUI()
 					notify{
-						Title = (lang == "th") and "โหลด + ตั้งอัตโนมัติแล้ว" or "Loaded & Auto-Load Set",
-						Content = ok and (((lang == "th") and "กำลังใช้งาน '" or "Active: '") .. nm .. "'") or nm,
+						Title = (lang == "th") and "เลือกไฟล์แล้ว" or "Selected",
+						Content = ok and (((lang == "th") and "โหลดอัตโนมัติ: " or "Auto-Load: ") .. nm) or nm,
 						Type = ok and "success" or "info",
 						Duration = 2.0,
 					}
@@ -4278,18 +4232,14 @@ function Library:CreateWindow(opts)
 		end
 
 		table.insert(langCallbacks, function()
-			nameBox.PlaceholderText = (lang == "th") and "พิมพ์ชื่อไฟล์ เช่น หลัก, ฟาร์ม..." or "New file name..."
+			nameBox.PlaceholderText = (lang == "th") and "ชื่อไฟล์..." or "File name..."
 			refreshProfileUI()
 		end)
 
 		createB.MouseButton1Click:Connect(function()
 			local nm = cleanCfgName(nameBox.Text)
 			if nm == "" then
-				notify{
-					Title = (lang == "th") and "กรุณาใส่ชื่อไฟล์" or "Name Required",
-					Content = (lang == "th") and "พิมพ์ชื่อไฟล์ก่อนกดสร้างครับ" or "Type a file name first",
-					Type = "warning", Duration = 2.2,
-				}
+				notify{Title = (lang == "th") and "กรุณาใส่ชื่อไฟล์" or "Name Required", Content = (lang == "th") and "พิมพ์ชื่อไฟล์ก่อนกดสร้าง" or "Type a file name first", Type = "warning", Duration = 2.0}
 				return
 			end
 			confirmDelOne = false
@@ -4304,44 +4254,29 @@ function Library:CreateWindow(opts)
 				refreshProfileUI()
 			end
 			notify{
-				Title = ok and ((lang == "th") and "สร้าง + โหลดอัตโนมัติแล้ว" or "Created & Auto-Load Set") or "Error",
-				Content = ok and (((lang == "th") and "เปิดใช้และเซฟตลอดที่ '" or "Active & auto-saving '") .. nm .. "'") or tostring(err or "No file API"),
-				Type = ok and "success" or "warning", Duration = 2.4,
+				Title = ok and ((lang == "th") and "สร้างไฟล์แล้ว" or "Created") or "Error",
+				Content = ok and (((lang == "th") and "เลือกและโหลดอัตโนมัติ: " or "Auto-Load: ") .. nm) or tostring(err or "No file API"),
+				Type = ok and "success" or "warning", Duration = 2.2,
 			}
 		end)
 
 		saveB.MouseButton1Click:Connect(function()
 			if not activeProfile then
-				notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File Selected", Content = (lang == "th") and "กรุณาสร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.2}
+				notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File Selected", Content = (lang == "th") and "สร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.0}
 				return
 			end
 			local ok, err = cfgSave(activeProfile, "")
-			if ok then refreshProfileUI() end
-			notify{
-				Title = ok and ((lang == "th") and "บันทึกแล้ว" or "Saved") or "Error",
-				Content = ok and (((lang == "th") and "บันทึกค่าลง '" or "Saved '") .. activeProfile .. "'") or tostring(err or "No file API"),
-				Type = ok and "success" or "warning", Duration = 2.2,
-			}
-		end)
-
-		setAutoB.MouseButton1Click:Connect(function()
-			if not activeProfile then
-				notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File Selected", Content = (lang == "th") and "กรุณาสร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.2}
-				return
-			end
-			if State.autoload == true and State.autoloadFile == activeProfile then
-				State.autoload = false
-				State.autoloadFile = nil
-				saveState()
-				notify{Title = (lang == "th") and "ยกเลิกโหลดอัตโนมัติ" or "Auto-Load Off", Content = activeProfile, Type = "info", Duration = 2.2}
-			else
-				cfgSave(activeProfile, "")
+			if ok then
 				State.autoload = true
 				State.autoloadFile = activeProfile
 				saveState()
-				notify{Title = (lang == "th") and "ตั้งโหลดอัตโนมัติแล้ว" or "Auto-Load Set", Content = ((lang == "th") and "รอบถัดไปจะโหลด '" or "Will auto-load '") .. activeProfile .. "'", Type = "success", Duration = 2.4}
+				refreshProfileUI()
 			end
-			refreshProfileUI()
+			notify{
+				Title = ok and ((lang == "th") and "บันทึกแล้ว" or "Saved") or "Error",
+				Content = ok and activeProfile or tostring(err or "No file API"),
+				Type = ok and "success" or "warning", Duration = 2.0,
+			}
 		end)
 
 		delOneB.MouseButton1Click:Connect(function()
@@ -4365,7 +4300,7 @@ function Library:CreateWindow(opts)
 			end
 			activeProfile = nil
 			refreshProfileUI()
-			notify{Title = ok and ((lang == "th") and "ลบไฟล์แล้ว" or "Deleted") or "Delete Failed", Content = target, Type = ok and "info" or "warning", Duration = 2.2}
+			notify{Title = ok and ((lang == "th") and "ลบแล้ว" or "Deleted") or "Delete Failed", Content = target, Type = ok and "info" or "warning", Duration = 2.0}
 		end)
 
 		delAllB.MouseButton1Click:Connect(function()
@@ -4390,7 +4325,7 @@ function Library:CreateWindow(opts)
 			saveState()
 			activeProfile = nil
 			refreshProfileUI()
-			notify{Title = (lang == "th") and "ลบทั้งหมดแล้ว" or "Deleted All", Content = ((lang == "th") and "ล้างไฟล์เซฟ " or "Cleared ") .. tostring(n) .. ((lang == "th") and " ไฟล์" or " files"), Type = "info", Duration = 2.4}
+			notify{Title = (lang == "th") and "ลบทั้งหมดแล้ว" or "Deleted All", Content = tostring(n) .. ((lang == "th") and " ไฟล์" or " files"), Type = "info", Duration = 2.0}
 		end)
 
 		refreshProfileUI()
