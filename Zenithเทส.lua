@@ -1591,6 +1591,11 @@ function Library:CreateWindow(opts)
 	local winOpenSc = new("UIScale", {Scale = 1, Parent = Main})
 	local folding = false
 	local function foldClose(toPill)
+		local waited = 0
+		while folding and waited < 0.8 do
+			task.wait(0.03)
+			waited += 0.03
+		end
 		if folding or not Root.Visible then return end
 		folding = true
 		shadeToken += 1
@@ -1918,6 +1923,10 @@ function Library:CreateWindow(opts)
 	local textScale = math.clamp(tonumber(State.textScale) or 1.15, 0.85, 1.40)
 	local baseTextSizes = setmetatable({}, {__mode = "k"})
 	local textScaleLabels = {}
+	local autoHideSyncFns = {}
+	local function syncAutoHideUI()
+		for _, fn in ipairs(autoHideSyncFns) do pcall(fn, autoHideOnRun) end
+	end
 	local function isTextObj(o)
 		return o and (o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox"))
 	end
@@ -2456,7 +2465,7 @@ function Library:CreateWindow(opts)
 			if type(data.__meta.ambientOn) == "boolean" then ambientOn = data.__meta.ambientOn; State.ambientOn = ambientOn; rebuildAmbient(ThemeName) end
 			if type(data.__meta.textScale) == "number" then setTextScale(data.__meta.textScale) end
 			if type(data.__meta.language) == "string" then setLanguage(data.__meta.language) end
-			if type(data.__meta.autoHideOnRun) == "boolean" then autoHideOnRun = data.__meta.autoHideOnRun; State.autoHideOnRun = autoHideOnRun end
+			if type(data.__meta.autoHideOnRun) == "boolean" then autoHideOnRun = data.__meta.autoHideOnRun; State.autoHideOnRun = autoHideOnRun; syncAutoHideUI() end
 			if data.__meta.theme and THEMES[data.__meta.theme] then State.theme = data.__meta.theme end
 			if data.__meta.uiStyle then State.uiStyle = data.__meta.uiStyle end
 			if type(data.__meta.showTabNames) == "boolean" then State.showTabNames = data.__meta.showTabNames end
@@ -2622,6 +2631,7 @@ function Library:CreateWindow(opts)
 		autoHideOnRun = v and true or false
 		State.autoHideOnRun = autoHideOnRun
 		saveState()
+		syncAutoHideUI()
 	end
 	function Window:GetAutoHide() return autoHideOnRun end
 	function Window:IsAuthorized() return true end
@@ -2721,24 +2731,39 @@ function Library:CreateWindow(opts)
 	end)
 
 	-- Manual config only (no background auto-save). Optional Auto-Load runs ONLY if user explicitly enables it.
+	local autoHideFired = false
+	local function tryAutoHideYellow()
+		if autoHideFired or not autoHideOnRun or unloaded or not Gui.Parent then return end
+		autoHideFired = true
+		task.spawn(function()
+			local waited = 0
+			while (folding or not Root.Visible) and waited < 3.0 and not unloaded and Gui.Parent do
+				task.wait(0.05)
+				waited += 0.05
+			end
+			if not unloaded and Gui.Parent and Root.Visible and autoHideOnRun then
+				foldClose(true)
+				notify{
+					Title = (lang == "th") and "ซ่อนอัตโนมัติ (ปุ่มเหลือง)" or "Auto-Minimized",
+					Content = (lang == "th") and "กดปุ่ม ZENITH ด้านบนเพื่อเปิดหน้าต่างอีกครั้ง" or "Tap the top pill to reopen",
+					Type = "info",
+					Duration = 2.8,
+				}
+			end
+		end)
+	end
 	if opts.AntiAfk ~= false then setAntiAfk(true) end
-	task.delay(0.8, function()
+	task.delay(0.45, function()
 		if unloaded or not Gui.Parent then return end
 		applyTextScaleAll()
 		if lang == "th" then applyLanguageAll() end
 		if State.autoload == true and fsOK and State.autoloadFile and isfile(cfgPath(State.autoloadFile)) then
 			if cfgLoad(State.autoloadFile) then
-				notify{Title = "Auto-Load", Content = "Loaded profile '" .. State.autoloadFile .. "'", Type = "success", Duration = 2.4}
+				notify{Title = "Auto-Load", Content = ((lang == "th") and "โหลดไฟล์อัตโนมัติ: " or "Auto-loaded: ") .. State.autoloadFile, Type = "success", Duration = 2.4}
 			end
 		end
-		if autoHideOnRun and not CFG.Loading and Root.Visible then
-			task.spawn(foldClose, true)
-			notify{
-				Title = (lang == "th") and "ซ่อน UI อัตโนมัติ" or "Auto-Minimized",
-				Content = (lang == "th") and "กดปุ่มด้านบนเพื่อเปิดหน้าต่างอีกครั้ง" or "Tap the top pill to reopen",
-				Type = "info",
-				Duration = 2.6,
-			}
+		if not CFG.Loading then
+			tryAutoHideYellow()
 		end
 	end)
 
@@ -3863,12 +3888,16 @@ function Library:CreateWindow(opts)
 			T{p = row, t = label, f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(1, -50, 1, 0)}
 			local track = new("Frame", {Size = UDim2.fromOffset(36, 19), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = st and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = st and 0 or 0.91, BorderSizePixel = 0, Parent = row}, {round("full"), stroke(st and C.accent or Color3.new(1, 1, 1), 1, st and 0.45 or 0.88)})
 			local knob = new("Frame", {Size = UDim2.fromOffset(13, 13), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, st and 20 or 3, 0.5, 0), BackgroundColor3 = st and rgb(12, 14, 18) or rgb(230, 234, 240), BorderSizePixel = 0, Parent = track}, {round("full")})
-			row.MouseButton1Click:Connect(function()
-				st = not st
+			local function applyVisual(v)
+				st = v and true or false
 				tween(track, 0.16, {BackgroundColor3 = st and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = st and 0 or 0.91})
 				tweenE(knob, 0.22, {Position = UDim2.new(0, st and 20 or 3, 0.5, 0), BackgroundColor3 = st and rgb(12, 14, 18) or rgb(230, 234, 240)}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			end
+			row.MouseButton1Click:Connect(function()
+				applyVisual(not st)
 				if cb then pcall(cb, st) end
 			end)
+			return applyVisual
 		end
 
 		-- LEFT 1: 4 Animated Theme Cards (2x2 Grid)
@@ -3962,7 +3991,7 @@ function Library:CreateWindow(opts)
 		table.insert(langCallbacks, paintLangBtns)
 		bEN.MouseButton1Click:Connect(function() setLanguage("en") end)
 		bTH.MouseButton1Click:Connect(function() setLanguage("th") end)
-		mkToggleRow(uiBody, 6, (lang == "th") and "ซ่อนอัตโนมัติ (ปุ่มเหลือง)" or "Auto Hide (Yellow Button)", autoHideOnRun, function(v)
+		local setAutoHideVisual = mkToggleRow(uiBody, 6, (lang == "th") and "ซ่อนอัตโนมัติ (ปุ่มเหลือง)" or "Auto Hide (Yellow Button)", autoHideOnRun, function(v)
 			autoHideOnRun = v and true or false
 			State.autoHideOnRun = autoHideOnRun
 			saveState()
@@ -3975,8 +4004,9 @@ function Library:CreateWindow(opts)
 				Duration = 2.4,
 			}
 		end)
+		table.insert(autoHideSyncFns, setAutoHideVisual)
 
-		-- RIGHT 1: Configuration Profiles (Create / Name / Select / Save / Permanent Auto-Load)
+		-- RIGHT 1: Simple Config Manager (matched 1:1 to approved prototype)
 		local cfgBody = makeSecS(rightCol, 1, "book-open", "Configuration")
 		local function cleanCfgName(raw)
 			local s = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -3992,157 +4022,307 @@ function Library:CreateWindow(opts)
 					table.insert(out, nm)
 				end
 			end
-			addP("Default")
-			if State.autoloadFile then addP(State.autoloadFile) end
 			if type(listConfigs) == "function" then
 				local ok, list = pcall(listConfigs)
 				if ok and type(list) == "table" then
 					for _, nm in ipairs(list) do addP(nm) end
 				end
 			end
+			if State.autoloadFile and State.autoloadFile ~= "" and fsOK and isfile(cfgPath(State.autoloadFile)) then
+				addP(State.autoloadFile)
+			end
 			return out
 		end
 		local profiles = collectProfiles()
-		local activeProfile = (State.autoloadFile and State.autoloadFile ~= "") and State.autoloadFile or profiles[1]
-		local pIdx = 1
-		for i, nm in ipairs(profiles) do
-			if nm == activeProfile then pIdx = i; break end
-		end
+		local activeProfile = (State.autoloadFile and isfile and fsOK and isfile(cfgPath(State.autoloadFile))) and State.autoloadFile or profiles[1]
+		local confirmDelAll = false
+		local confirmDelOne = false
 
-		-- Row 1: Select saved profile
-		local prRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Parent = cfgBody})
-		T{p = prRow, t = "Profile", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.42, 0, 1, 0)}
-		local prBtn = new("TextButton", {Size = UDim2.fromOffset(128, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, Text = activeProfile, FontFace = sans(W_.Medium), TextSize = 10.5, Tx = "text", TextTruncate = Enum.TextTruncate.AtEnd, AutoButtonColor = false, BorderSizePixel = 0, Parent = prRow}, {round(6), stroke("line", 1, C.lineTr)})
-
-		-- Row 2: Type custom profile name to create / save
-		local nameRow = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody})
+		-- Row 1: Name input + Create File button
+		local createRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody})
 		local nameBox = new("TextBox", {
-			Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62,
-			Text = "", PlaceholderText = (lang == "th") and "พิมพ์ชื่อโปรไฟล์ใหม่..." or "New profile name...",
-			ClearTextOnFocus = false, FontFace = sans(W_.Medium), TextSize = 10.8, Tx = "text",
-			TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = nameRow,
+			Size = UDim2.new(1, -86, 1, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.58,
+			Text = "", PlaceholderText = (lang == "th") and "พิมพ์ชื่อไฟล์ เช่น หลัก, ฟาร์ม..." or "New file name...",
+			ClearTextOnFocus = false, FontFace = sans(W_.Medium), TextSize = 10.6, Tx = "text",
+			TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = createRow,
 		}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})})
 		paint(nameBox, "PlaceholderColor3", "mute")
+		local createB = new("TextButton", {
+			Size = UDim2.fromOffset(78, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+			BackgroundColor3 = C.accent, Text = (lang == "th") and "+ สร้างไฟล์" or "+ Create",
+			FontFace = sans(W_.Bold), TextSize = 10.5, TextColor3 = C.accentFg,
+			AutoButtonColor = false, BorderSizePixel = 0, Parent = createRow,
+		}, {round(7)})
+		mkBounce(createB)
 
-		-- Row 3: Profile description / note input
-		local descRow = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody})
-		local descBox = new("TextBox", {
-			Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62,
-			Text = "", PlaceholderText = (lang == "th") and "ใส่คำอธิบายโปรไฟล์ (ไม่บังคับ)..." or "Description / note (optional)...",
-			ClearTextOnFocus = false, FontFace = sans(W_.Regular), TextSize = 10.4, Tx = "text",
-			TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = descRow,
-		}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})})
-		paint(descBox, "PlaceholderColor3", "mute")
-
-		-- Status label showing permanent auto-load lock
-		local lockLbl = T{
-			p = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Parent = cfgBody}),
-			t = "", f = sans(W_.Regular), s = 9.8, c = "mute", sz = UDim2.fromScale(1, 1),
+		-- Row 2: Auto-Load status banner
+		local autoBanner = new("Frame", {
+			LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 24),
+			Bg = "row", Tr = "rowTr", BorderSizePixel = 0, Parent = cfgBody,
+		}, {round(7), stroke("line", 1, C.lineTr)})
+		local autoDot = new("Frame", {
+			Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0),
+			BackgroundColor3 = C.mute, BorderSizePixel = 0, Parent = autoBanner,
+		}, {round("full")})
+		local autoStatusLbl = T{
+			p = autoBanner, t = "", f = sans(W_.Regular), s = 9.8, c = "sub",
+			pos = UDim2.fromOffset(21, 0), sz = UDim2.new(1, -28, 1, 0),
 		}
+		autoStatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+		-- Row 3: Selectable File List (ScrollingFrame)
+		local listFrame = new("ScrollingFrame", {
+			LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 112),
+			BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.72,
+			BorderSizePixel = 0, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollBarThickness = 3, ScrollBarImageColor3 = Color3.new(1, 1, 1), ScrollBarImageTransparency = 0.80,
+			Parent = cfgBody,
+		}, {
+			round(8), stroke("line", 1, C.lineTr),
+			new("UIPadding", {PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5), PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5)}),
+			new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}),
+		})
+
+		-- Row 4: Save & Set Auto-Load
+		local actionRow1 = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 29), BackgroundTransparency = 1, Parent = cfgBody}, {
+			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7)}),
+		})
+		local saveB = new("TextButton", {
+			Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = C.accent,
+			Text = (lang == "th") and "บันทึก" or "Save", FontFace = sans(W_.Bold), TextSize = 10.8,
+			TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow1,
+		}, {round(7)})
+		local setAutoB = new("TextButton", {
+			Size = UDim2.new(0.5, -3.5, 1, 0), Bg = "row", Tr = "rowTr",
+			Text = (lang == "th") and "ตั้งโหลดอัตโนมัติ" or "Set Auto-Load", FontFace = sans(W_.SemiBold), TextSize = 10.2,
+			Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow1,
+		}, {round(7), stroke("line", 1, C.lineTr)})
+		mkBounce(saveB); mkBounce(setAutoB)
+
+		-- Row 5: Delete Selected & Delete All
+		local actionRow2 = new("Frame", {LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 27), BackgroundTransparency = 1, Parent = cfgBody}, {
+			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7)}),
+		})
+		local delOneB = new("TextButton", {
+			Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = rgb(248, 113, 113), BackgroundTransparency = 0.90,
+			Text = (lang == "th") and "ลบไฟล์ที่เลือก" or "Delete Selected", FontFace = sans(W_.SemiBold), TextSize = 10.2,
+			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow2,
+		}, {round(7), stroke(rgb(248, 113, 113), 1, 0.68)})
+		local delAllB = new("TextButton", {
+			Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = rgb(248, 113, 113), BackgroundTransparency = 0.90,
+			Text = (lang == "th") and "ลบทั้งหมด" or "Delete All", FontFace = sans(W_.SemiBold), TextSize = 10.2,
+			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow2,
+		}, {round(7), stroke(rgb(248, 113, 113), 1, 0.68)})
+		mkBounce(delOneB); mkBounce(delAllB)
+
 		local function refreshProfileUI()
 			profiles = collectProfiles()
-			local found = nil
-			for i, nm in ipairs(profiles) do
-				if nm == activeProfile then found = i; break end
+			local stillExists = false
+			for _, nm in ipairs(profiles) do
+				if nm == activeProfile then stillExists = true; break end
 			end
-			if found then
-				pIdx = found
+			if not stillExists then activeProfile = profiles[1] end
+
+			local isAutoActive = (State.autoload == true and State.autoloadFile and State.autoloadFile ~= "")
+			if isAutoActive then
+				autoDot.BackgroundColor3 = C.ok
+				autoStatusLbl.Text = ((lang == "th") and "โหลดอัตโนมัติ: " or "Auto-Load: ") .. State.autoloadFile
 			else
-				pIdx = 1
-				activeProfile = profiles[1]
+				autoDot.BackgroundColor3 = C.mute
+				autoStatusLbl.Text = (lang == "th") and "ยังไม่ได้ตั้งไฟล์โหลดอัตโนมัติ" or "No Auto-Load file set"
 			end
-			prBtn.Text = activeProfile
-			descBox.Text = cfgGetDesc(activeProfile)
-			if State.autoload == true and State.autoloadFile and State.autoloadFile ~= "" then
-				lockLbl.Text = ((lang == "th") and "ล็อกถาวรรอบถัดไป: " or "Auto-Load locked: ") .. State.autoloadFile
+
+			if activeProfile and State.autoload == true and State.autoloadFile == activeProfile then
+				setAutoB.Text = (lang == "th") and "ยกเลิกอัตโนมัติ" or "Unset Auto-Load"
 			else
-				lockLbl.Text = (lang == "th") and "ยังไม่ได้ล็อกโปรไฟล์ถาวร" or "Auto-Load: Off (manual load)"
+				setAutoB.Text = (lang == "th") and "ตั้งโหลดอัตโนมัติ" or "Set Auto-Load"
+			end
+
+			saveB.Text = (lang == "th") and "บันทึก" or "Save"
+			createB.Text = (lang == "th") and "+ สร้างไฟล์" or "+ Create"
+			delOneB.Text = confirmDelOne
+				and ((lang == "th") and "ยืนยันลบไฟล์นี้?" or "Confirm Delete?")
+				or ((lang == "th") and "ลบไฟล์ที่เลือก" or "Delete Selected")
+			delAllB.Text = confirmDelAll
+				and ((lang == "th") and "ยืนยันลบทั้งหมด?" or "Confirm All?")
+				or ((lang == "th") and "ลบทั้งหมด" or "Delete All")
+
+			for _, ch in ipairs(listFrame:GetChildren()) do
+				if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
+			end
+
+			if #profiles == 0 then
+				T{
+					p = listFrame,
+					t = (lang == "th") and "ยังไม่มีไฟล์ — พิมพ์ชื่อด้านบนแล้วกด '+ สร้างไฟล์'" or "No files yet — type a name and tap '+ Create'",
+					f = sans(W_.Regular), s = 10, c = "mute", xa = Enum.TextXAlignment.Center,
+					sz = UDim2.new(1, 0, 0, 96),
+				}
+				return
+			end
+
+			for idx, nm in ipairs(profiles) do
+				local isSel = (nm == activeProfile)
+				local isAuto = (State.autoload == true and State.autoloadFile == nm)
+				local row = new("TextButton", {
+					LayoutOrder = idx, Size = UDim2.new(1, 0, 0, 29),
+					BackgroundColor3 = isSel and C.accent or rgb(255, 255, 255),
+					BackgroundTransparency = isSel and 0.87 or 0.955,
+					Text = "", AutoButtonColor = false, BorderSizePixel = 0, Parent = listFrame,
+				}, {round(7), stroke(isSel and C.accent or C.line, 1, isSel and 0.45 or C.lineTr)})
+
+				local chk = new("Frame", {
+					Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0),
+					BackgroundColor3 = isSel and C.accent or rgb(255, 255, 255),
+					BackgroundTransparency = isSel and 0 or 0.93, BorderSizePixel = 0, Parent = row,
+				}, {round("full"), stroke(isSel and C.accent or C.line, 1, isSel and 0.2 or 0.72)})
+				if isSel then
+					icon(chk, "check", 9, C.accentFg, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+				end
+
+				local nmLbl = T{
+					p = row, t = nm, f = sans(isSel and W_.Bold or W_.Medium), s = 10.6, c = "text",
+					pos = UDim2.fromOffset(28, 0), sz = UDim2.new(1, isAuto and -76 or -34, 1, 0),
+				}
+				nmLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+				if isAuto then
+					local badge = new("Frame", {
+						Size = UDim2.fromOffset(38, 16), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0),
+						BackgroundColor3 = C.ok, BackgroundTransparency = 0.82, BorderSizePixel = 0, Parent = row,
+					}, {round("full"), stroke(C.ok, 1, 0.45)})
+					T{p = badge, t = "Auto", f = mono(W_.Bold), s = 8.8, c = C.ok, xa = Enum.TextXAlignment.Center}
+				end
+
+				row.MouseButton1Click:Connect(function()
+					confirmDelOne = false
+					confirmDelAll = false
+					activeProfile = nm
+					local ok = cfgLoad(nm)
+					refreshProfileUI()
+					notify{
+						Title = (lang == "th") and "เลือกไฟล์แล้ว" or "File Selected",
+						Content = ok and (((lang == "th") and "โหลดค่าจาก '" or "Loaded '") .. nm .. "'") or nm,
+						Type = ok and "success" or "info",
+						Duration = 2.0,
+					}
+				end)
 			end
 		end
+
 		table.insert(langCallbacks, function()
-			nameBox.PlaceholderText = (lang == "th") and "พิมพ์ชื่อโปรไฟล์ใหม่..." or "New profile name..."
-			descBox.PlaceholderText = (lang == "th") and "ใส่คำอธิบายโปรไฟล์ (ไม่บังคับ)..." or "Description / note (optional)..."
+			nameBox.PlaceholderText = (lang == "th") and "พิมพ์ชื่อไฟล์ เช่น หลัก, ฟาร์ม..." or "New file name..."
 			refreshProfileUI()
 		end)
 
-		mkBounce(prBtn)
-		prBtn.MouseButton1Click:Connect(function()
-			profiles = collectProfiles()
-			pIdx = (pIdx % #profiles) + 1
-			activeProfile = profiles[pIdx]
-			refreshProfileUI()
-		end)
-
-		-- Row 4: Permanent Auto-Load toggle (locks selected profile until user turns off)
-		mkToggleRow(cfgBody, 5, "Auto Load Profile", State.autoload == true, function(v)
-			if v then
-				local target = cleanCfgName(nameBox.Text)
-				if target == "" then target = activeProfile end
-				activeProfile = target
-				State.autoload = true
-				State.autoloadFile = target
-				cfgSave(target, descBox.Text)
-				saveState()
-				notify{Title = "Auto-Load Locked", Content = "Will auto-load '" .. target .. "' every session", Type = "success", Duration = 2.6}
-			else
-				State.autoload = false
-				saveState()
-				notify{Title = "Auto-Load Off", Content = "Permanent profile lock removed", Type = "info", Duration = 2.2}
+		createB.MouseButton1Click:Connect(function()
+			local nm = cleanCfgName(nameBox.Text)
+			if nm == "" then
+				notify{
+					Title = (lang == "th") and "กรุณาใส่ชื่อไฟล์" or "Name Required",
+					Content = (lang == "th") and "พิมพ์ชื่อไฟล์ก่อนกดสร้างครับ" or "Type a file name first",
+					Type = "warning", Duration = 2.2,
+				}
+				return
 			end
-			refreshProfileUI()
-		end)
-
-		-- Row 5: Save / Load buttons
-		local cBtns = new("Frame", {LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody}, {
-			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}),
-		})
-		local saveB = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), BackgroundColor3 = rgb(232, 235, 240), Text = "Save", FontFace = sans(W_.SemiBold), TextSize = 11, TextColor3 = rgb(12, 14, 18), AutoButtonColor = false, BorderSizePixel = 0, Parent = cBtns}, {round(7)})
-		local loadB = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), Bg = "row", Tr = "rowTr", Text = "Load", FontFace = sans(W_.SemiBold), TextSize = 11, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = cBtns}, {round(7), stroke("line", 1, C.lineTr)})
-		mkBounce(saveB); mkBounce(loadB)
-		saveB.MouseButton1Click:Connect(function()
-			local typed = cleanCfgName(nameBox.Text)
-			local target = (typed ~= "") and typed or activeProfile
-			local ok, err = cfgSave(target, descBox.Text)
+			confirmDelOne = false
+			confirmDelAll = false
+			local ok, err = cfgSave(nm, "")
 			if ok then
-				activeProfile = target
+				activeProfile = nm
 				nameBox.Text = ""
-				if State.autoload == true then
-					State.autoloadFile = target
-					saveState()
-				end
 				refreshProfileUI()
 			end
-			notify{Title = ok and "Config Saved" or "Save Failed", Content = ok and ("Saved '" .. target .. "'" .. (State.autoload and " (locked)" or "")) or tostring(err or "No filesystem"), Type = ok and "success" or "warning", Duration = 2.4}
-		end)
-		loadB.MouseButton1Click:Connect(function()
-			local ok, err = cfgLoad(activeProfile)
-			notify{Title = ok and "Config Loaded" or "Load Failed", Content = ok and ("Loaded '" .. activeProfile .. "'") or tostring(err or "File not found"), Type = ok and "success" or "warning", Duration = 2.4}
+			notify{
+				Title = ok and ((lang == "th") and "สร้างไฟล์แล้ว" or "File Created") or "Error",
+				Content = ok and (((lang == "th") and "สร้างและเลือก '" or "Created '") .. nm .. "'") or tostring(err or "No file API"),
+				Type = ok and "success" or "warning", Duration = 2.4,
+			}
 		end)
 
-		-- Row 6: Copy ZUI1 Code / Delete Profile
-		local shareRow = new("Frame", {LayoutOrder = 7, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody}, {
-			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}),
-		})
-		local copyCodeB = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), Bg = "row", Tr = "rowTr", Text = "Copy ZUI1 Code", FontFace = sans(W_.Medium), TextSize = 10.6, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = shareRow}, {round(7), stroke("line", 1, C.lineTr)})
-		local delCfgB = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), Bg = "row", Tr = "rowTr", Text = "Delete Profile", FontFace = sans(W_.Medium), TextSize = 10.6, TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = shareRow}, {round(7), stroke("line", 1, C.lineTr)})
-		mkBounce(copyCodeB); mkBounce(delCfgB)
-		copyCodeB.MouseButton1Click:Connect(function()
-			local code = exportCode()
-			local copied = Library.CopyText(code)
-			notify{Title = "Share Code", Content = copied and ("Copied ZUI1 code (" .. #code .. " chars)") or "Clipboard unavailable (printed to F9)", Type = copied and "success" or "warning", Duration = 2.8}
-			if not copied then print("[ZenithLite Share Code]: " .. code) end
+		saveB.MouseButton1Click:Connect(function()
+			if not activeProfile then
+				notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File Selected", Content = (lang == "th") and "กรุณาสร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.2}
+				return
+			end
+			local ok, err = cfgSave(activeProfile, "")
+			if ok then refreshProfileUI() end
+			notify{
+				Title = ok and ((lang == "th") and "บันทึกแล้ว" or "Saved") or "Error",
+				Content = ok and (((lang == "th") and "บันทึกค่าลง '" or "Saved '") .. activeProfile .. "'") or tostring(err or "No file API"),
+				Type = ok and "success" or "warning", Duration = 2.2,
+			}
 		end)
-		delCfgB.MouseButton1Click:Connect(function()
+
+		setAutoB.MouseButton1Click:Connect(function()
+			if not activeProfile then
+				notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File Selected", Content = (lang == "th") and "กรุณาสร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.2}
+				return
+			end
+			if State.autoload == true and State.autoloadFile == activeProfile then
+				State.autoload = false
+				State.autoloadFile = nil
+				saveState()
+				notify{Title = (lang == "th") and "ยกเลิกโหลดอัตโนมัติ" or "Auto-Load Off", Content = activeProfile, Type = "info", Duration = 2.2}
+			else
+				cfgSave(activeProfile, "")
+				State.autoload = true
+				State.autoloadFile = activeProfile
+				saveState()
+				notify{Title = (lang == "th") and "ตั้งโหลดอัตโนมัติแล้ว" or "Auto-Load Set", Content = ((lang == "th") and "รอบถัดไปจะโหลด '" or "Will auto-load '") .. activeProfile .. "'", Type = "success", Duration = 2.4}
+			end
+			refreshProfileUI()
+		end)
+
+		delOneB.MouseButton1Click:Connect(function()
+			if not activeProfile then return end
+			confirmDelAll = false
+			if not confirmDelOne then
+				confirmDelOne = true
+				refreshProfileUI()
+				task.delay(3.0, function()
+					if confirmDelOne then confirmDelOne = false; if cfgBody.Parent then refreshProfileUI() end end
+				end)
+				return
+			end
 			local target = activeProfile
+			confirmDelOne = false
 			local ok = cfgDelete(target)
-			if ok and State.autoloadFile == target then
+			if State.autoloadFile == target then
 				State.autoload = false
 				State.autoloadFile = nil
 				saveState()
 			end
+			activeProfile = nil
 			refreshProfileUI()
-			notify{Title = ok and "Deleted" or "Delete Failed", Content = ok and ("Deleted '" .. target .. "'") or "Profile file not found", Type = ok and "info" or "warning", Duration = 2.2}
+			notify{Title = ok and ((lang == "th") and "ลบไฟล์แล้ว" or "Deleted") or "Delete Failed", Content = target, Type = ok and "info" or "warning", Duration = 2.2}
 		end)
+
+		delAllB.MouseButton1Click:Connect(function()
+			profiles = collectProfiles()
+			if #profiles == 0 then return end
+			confirmDelOne = false
+			if not confirmDelAll then
+				confirmDelAll = true
+				refreshProfileUI()
+				task.delay(3.0, function()
+					if confirmDelAll then confirmDelAll = false; if cfgBody.Parent then refreshProfileUI() end end
+				end)
+				return
+			end
+			confirmDelAll = false
+			local n = 0
+			for _, nm in ipairs(profiles) do
+				if cfgDelete(nm) then n += 1 end
+			end
+			State.autoload = false
+			State.autoloadFile = nil
+			saveState()
+			activeProfile = nil
+			refreshProfileUI()
+			notify{Title = (lang == "th") and "ลบทั้งหมดแล้ว" or "Deleted All", Content = ((lang == "th") and "ล้างไฟล์เซฟ " or "Cleared ") .. tostring(n) .. ((lang == "th") and " ไฟล์" or " files"), Type = "info", Duration = 2.4}
+		end)
+
 		refreshProfileUI()
 
 		-- RIGHT 3: Utilities (Anti-AFK, Auto-rejoin, FPS Boost, Rejoin, Server Hop, Copy IDs)
@@ -4388,19 +4568,10 @@ function Library:CreateWindow(opts)
 			task.wait(0.24)
 			if Gui.Parent then
 				foldOpen()
-				if autoHideOnRun then
-					task.delay(0.45, function()
-						if not unloaded and Gui.Parent and Root.Visible then
-							task.spawn(foldClose, true)
-							notify{
-								Title = (lang == "th") and "ซ่อน UI อัตโนมัติ" or "Auto-Minimized",
-								Content = (lang == "th") and "กดปุ่มด้านบนเพื่อเปิดหน้าต่างอีกครั้ง" or "Tap the top pill to reopen",
-								Type = "info",
-								Duration = 2.6,
-							}
-						end
-					end)
+				if State.autoload == true and fsOK and State.autoloadFile and isfile(cfgPath(State.autoloadFile)) then
+					cfgLoad(State.autoloadFile)
 				end
+				tryAutoHideYellow()
 			end
 		end)
 	end
