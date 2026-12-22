@@ -347,6 +347,12 @@ function Library:CreateWindow(opts)
 					if type(a.antiAfk) == "boolean" then State.antiAfk = a.antiAfk end
 					if type(a.autoRejoin) == "boolean" then State.autoRejoin = a.autoRejoin end
 					if type(a.fpsBoost) == "boolean" then State.fpsBoost = a.fpsBoost end
+					if type(a.uiScale) == "number" and a.uiScale == a.uiScale then State.uiScale = math.clamp(a.uiScale, 0.55, 1.40) end
+					if type(a.theme) == "string" and THEMES[a.theme] then State.theme = a.theme end
+					if a.uiStyle == "Studio" or a.uiStyle == "Icons" then State.uiStyle = a.uiStyle end
+					if type(a.showTabNames) == "boolean" then State.showTabNames = a.showTabNames end
+					if type(a.ambientOn) == "boolean" then State.ambientOn = a.ambientOn end
+					if type(a.textScale) == "number" and a.textScale == a.textScale then State.textScale = math.clamp(a.textScale, 0.85, 1.40) end
 				end
 			end
 		end)
@@ -364,6 +370,12 @@ function Library:CreateWindow(opts)
 				antiAfk = State.antiAfk,
 				autoRejoin = State.autoRejoin,
 				fpsBoost = State.fpsBoost,
+				uiScale = State.uiScale,
+				theme = ThemeName,
+				uiStyle = uiStyle,
+				showTabNames = showTabNames,
+				ambientOn = ambientOn,
+				textScale = textScale,
 			}))
 		end)
 		if opts.PersistState == false then return end
@@ -470,15 +482,26 @@ function Library:CreateWindow(opts)
 	local function autoScale()
 		local cam = workspace.CurrentCamera
 		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-		local isDesktop = (not UIS.TouchEnabled) or (vp.X >= 1100 and vp.Y >= 680)
-		local maxS = isDesktop and 1.38 or 1.08
-		local maxClamp = isDesktop and 1.45 or 1.25
-		return math.clamp(math.min(vp.X * (isDesktop and 0.88 or 0.85) / L.W, vp.Y * (isDesktop and 0.86 or 0.83) / L.H, maxS) * CFG.Scale, 0.52, maxClamp)
+		local maxS = 1.08
+		return math.clamp(math.min(vp.X * 0.85 / L.W, vp.Y * 0.83 / L.H, maxS) * CFG.Scale, 0.52, 1.25)
 	end
-	Scale.Scale = CFG.AutoScale and autoScale() or CFG.Scale
+	local uiScaleSyncFns = {}
+	local function notifyUiScaleLabels()
+		local pct = tostring(math.round(Scale.Scale * 100)) .. "%"
+		for _, fn in ipairs(uiScaleSyncFns) do pcall(fn, pct) end
+	end
+	if type(State.uiScale) == "number" then
+		manualScaled = true
+		Scale.Scale = math.clamp(State.uiScale, 0.55, 1.40)
+	else
+		Scale.Scale = CFG.AutoScale and autoScale() or CFG.Scale
+	end
 	if CFG.AutoScale and workspace.CurrentCamera then
 		bind(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), function()
-			if CFG.AutoScale and not manualScaled then Scale.Scale = autoScale() end
+			if CFG.AutoScale and not manualScaled then
+				Scale.Scale = autoScale()
+				notifyUiScaleLabels()
+			end
 		end)
 	end
 
@@ -1933,13 +1956,17 @@ function Library:CreateWindow(opts)
 			if isPress(i) and resizing then
 				resizing = false
 				paintGrip(false)
+				State.uiScale = math.round(Scale.Scale * 100) / 100
+				saveState()
+				notifyUiScaleLabels()
 			end
 		end)
 		bind(UIS.InputChanged, function(i)
 			if resizing and isMove(i) then
 				local d = i.Position - rStart
 				local delta = (d.X + d.Y) / 760
-				Scale.Scale = math.clamp(rStartScale + delta, 0.55, 1.60)
+				Scale.Scale = math.clamp(rStartScale + delta, 0.55, 1.40)
+				notifyUiScaleLabels()
 			end
 		end)
 	end
@@ -4456,6 +4483,35 @@ function Library:CreateWindow(opts)
 			}
 		end)
 		table.insert(autoHideSyncFns, setAutoHideVisual)
+		do
+			local wsRow = new("Frame", {LayoutOrder = 7, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Parent = uiBody})
+			local wsLbl = T{p = wsRow, t = (lang == "th") and "ขนาดหน้าต่าง UI" or "Window Size", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.46, 0, 1, 0)}
+			local wsRight = new("Frame", {Size = UDim2.fromOffset(132, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundTransparency = 1, Parent = wsRow}, {
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Center}),
+			})
+			local wsPct = new("TextLabel", {LayoutOrder = 1, Size = UDim2.fromOffset(42, 24), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, Text = tostring(math.round(Scale.Scale * 100)) .. "%", FontFace = mono(W_.SemiBold), TextSize = 9.8, Tx = "sub", Parent = wsRight}, {round(6), stroke("line", 1, C.lineTr)})
+			local wsResetB = new("TextButton", {LayoutOrder = 2, Size = UDim2.fromOffset(82, 24), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.90, Text = (lang == "th") and "คืนขนาด UI" or "Reset Size", FontFace = sans(W_.SemiBold), TextSize = 9.8, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = wsRight}, {round(6), stroke("line", 1, C.lineTr)})
+			mkBounce(wsResetB)
+			table.insert(uiScaleSyncFns, function(pct) if wsPct.Parent then wsPct.Text = pct end end)
+			table.insert(langCallbacks, function()
+				if wsLbl.Parent then wsLbl.Text = (lang == "th") and "ขนาดหน้าต่าง UI" or "Window Size" end
+				if wsResetB.Parent then wsResetB.Text = (lang == "th") and "คืนขนาด UI" or "Reset Size" end
+			end)
+			wsResetB.MouseButton1Click:Connect(function()
+				manualScaled = false
+				State.uiScale = nil
+				local target = CFG.AutoScale and autoScale() or CFG.Scale
+				tweenE(Scale, 0.22, {Scale = target}, Enum.EasingStyle.Quint)
+				saveState()
+				task.defer(notifyUiScaleLabels)
+				notify{
+					Title = (lang == "th") and "คืนขนาด UI แล้ว" or "UI Size Reset",
+					Content = ((lang == "th") and "ปรับเป็นขนาดอัตโนมัติ: " or "Reset to auto scale: ") .. tostring(math.round(target * 100)) .. "%",
+					Type = "success",
+					Duration = 2.0,
+				}
+			end)
+		end
 
 		-- RIGHT 1: Ultra-Simple Config Manager (Create / Select / Save / Delete / Delete All — Auto-Load built in)
 		local cfgBody = makeSecS(rightCol, 1, "book-open", "Configuration")
@@ -4510,11 +4566,12 @@ function Library:CreateWindow(opts)
 		}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})})
 		paint(nameBox, "PlaceholderColor3", "mute")
 		local createB = new("TextButton", {
-			Size = UDim2.fromOffset(78, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+			Size = UDim2.fromOffset(80, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
 			BackgroundColor3 = C.accent, Text = (lang == "th") and "+ สร้างไฟล์" or "+ Create",
-			FontFace = sans(W_.Bold), TextSize = 10.6, TextColor3 = C.accentFg,
+			FontFace = sans(W_.Bold), TextSize = 10.4, TextColor3 = C.accentFg,
 			AutoButtonColor = false, BorderSizePixel = 0, Parent = createRow,
 		}, {round(7)})
+		themed(function() createB.BackgroundColor3 = C.accent; createB.TextColor3 = C.accentFg end)
 		mkBounce(createB)
 
 		-- Row 2: Clickable File List (selected file automatically auto-loads!)
@@ -4532,11 +4589,12 @@ function Library:CreateWindow(opts)
 
 		-- Row 3: Separate Save button (full width, super clear)
 		local saveB = new("TextButton", {
-			LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 30),
+			LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 32),
 			BackgroundColor3 = C.accent,
 			Text = (lang == "th") and "บันทึก" or "Save", FontFace = sans(W_.Bold), TextSize = 11.2,
 			TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = cfgBody,
 		}, {round(7)})
+		themed(function() saveB.BackgroundColor3 = C.accent; saveB.TextColor3 = C.accentFg end)
 		mkBounce(saveB)
 
 		-- Row 4: Delete Selected & Delete All
@@ -4668,20 +4726,26 @@ function Library:CreateWindow(opts)
 		end)
 
 		saveB.MouseButton1Click:Connect(function()
-			if not activeProfile then
+			local target = activeProfile
+			if (not target or target == "") and nameBox.Text ~= "" then
+				target = cleanCfgName(nameBox.Text)
+			end
+			if not target or target == "" then
 				notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File Selected", Content = (lang == "th") and "สร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.0}
 				return
 			end
-			local ok, err = cfgSave(activeProfile, "")
+			local ok, err = cfgSave(target, "")
 			if ok then
+				activeProfile = target
+				nameBox.Text = ""
 				State.autoload = true
-				State.autoloadFile = activeProfile
+				State.autoloadFile = target
 				saveState()
 				refreshProfileUI()
 			end
 			notify{
 				Title = ok and ((lang == "th") and "บันทึกแล้ว" or "Saved") or "Error",
-				Content = ok and activeProfile or tostring(err or "No file API"),
+				Content = ok and target or tostring(err or "No file API"),
 				Type = ok and "success" or "warning", Duration = 2.0,
 			}
 		end)
