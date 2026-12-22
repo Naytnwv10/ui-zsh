@@ -756,6 +756,84 @@ function Library:CreateWindow(opts)
 			keyDot.BackgroundColor3 = C.ok
 		end
 	end
+	-- Smart Website Key Timer Sync (supports both /api/verify & /api/script without kicking)
+	local function _extractKeyRemaining(data)
+		if type(data) ~= "table" then return nil end
+		local relKeys = {"remaining_seconds", "remainingSeconds", "remaining", "expiresIn", "expires_in", "timeLeft", "time_left", "ttl"}
+		for _, k in ipairs(relKeys) do
+			local v = tonumber(data[k])
+			if v and v == v then return math.max(0, math.floor(v)) end
+		end
+		local tsKeys = {"expires_at", "expiresAt", "expire_at", "expireAt", "expired_at", "expiry"}
+		for _, k in ipairs(tsKeys) do
+			local raw = data[k]
+			local v = tonumber(raw)
+			if v and v == v then
+				if v > 1e12 then v = v / 1000 end
+				return math.max(0, math.floor(v - os.time()))
+			end
+		end
+		if type(data.data) == "table" then
+			return _extractKeyRemaining(data.data)
+		end
+		return nil
+	end
+	if type(opts.KeyExpiresIn) ~= "number" and not keyCustomText and opts.AutoSyncKeyTimer ~= false then
+		task.spawn(function()
+			local env = (getgenv and getgenv()) or _G
+			local key = tostring(opts.Key or env.ZS_KEY or env.ZenithKey or "")
+			if key == "" or key == "YOUR_KEY_HERE" then return end
+			local httpSvc = game:GetService("HttpService")
+			local hwid = ""
+			pcall(function()
+				hwid = tostring((gethwid and gethwid()) or game:GetService("RbxAnalyticsService"):GetClientId() or "")
+			end)
+			local reqFn = request or http_request or (syn and syn.request)
+			local function tryParse(body)
+				if type(body) ~= "string" or body == "" then return false end
+				local okJ, data = pcall(function() return httpSvc:JSONDecode(body) end)
+				if not okJ or type(data) ~= "table" then return false end
+				local sec = _extractKeyRemaining(data)
+				if sec ~= nil then
+					keyRemaining = sec
+					paintKeyTimer()
+					print("[ZenithUI] Key timer synced:", sec, "s")
+					return true
+				end
+				local ks = {}
+				for k in pairs(data) do ks[#ks + 1] = tostring(k) end
+				print("[ZenithUI] Key JSON keys (no expiry field matched):", table.concat(ks, ", "))
+				return false
+			end
+			-- 1. Try zenith-get-key /api/verify (GET)
+			local verifyUrl = opts.KeyVerifyUrl or ("https://zenith-get-key.vercel.app/api/verify?key=" .. httpSvc:UrlEncode(key) .. "&hwid=" .. httpSvc:UrlEncode(hwid))
+			local rawBody = nil
+			if reqFn then
+				local ok, res = pcall(reqFn, {Url = verifyUrl, Method = "GET"})
+				if ok and res and res.Body then rawBody = res.Body end
+			else
+				local ok, b = pcall(function() return game:HttpGet(verifyUrl) end)
+				if ok then rawBody = b end
+			end
+			if tryParse(rawBody) then return end
+			-- 2. Fallback: Try zenith-soul-shop /api/script (POST)
+			if reqFn then
+				local shopUrl = opts.KeyScriptUrl or "https://zenith-soul-shop.vercel.app/api/script"
+				local ok, res = pcall(reqFn, {
+					Url = shopUrl,
+					Method = "POST",
+					Headers = {["Content-Type"] = "application/json"},
+					Body = httpSvc:JSONEncode({
+						key = key, hwid = hwid,
+						game_id = tostring(game.PlaceId),
+						place_id = tostring(game.PlaceId),
+						executor = (identifyexecutor and identifyexecutor()) or (getexecutorname and getexecutorname()) or "Unknown",
+					}),
+				})
+				if ok and res and res.Body then tryParse(res.Body) end
+			end
+		end)
+	end
 	paintKeyTimer()
 	task.spawn(function()
 		while Gui.Parent do
@@ -2787,6 +2865,13 @@ function Library:CreateWindow(opts)
 	function Window:GetAutoHide() return autoHideOnRun end
 	function Window:IsAuthorized() return true end
 	function Window:CopyText(str) return Library.CopyText(str) end
+	function Window:SetKeyExpiresIn(sec)
+		local v = tonumber(sec)
+		if not v or v ~= v then return end
+		keyCustomText = nil
+		keyRemaining = math.max(0, math.floor(v))
+		paintKeyTimer()
+	end
 	function Window:AddWebsitePair(parent, order, wOpts)
 		wOpts = wOpts or {}
 		local url = Library.ResolveUrl(wOpts.Url or wOpts.Website or "")
@@ -3757,7 +3842,7 @@ function Library:CreateWindow(opts)
 
 		hairline(rBody, 2)
 
-		-- 2. Unified Primary Picker: Obsidian Glass Cards Modal (ONLY picker style — supports Single & Multi)
+		-- 2. Unified Normal Dropdown Trigger -> Theme-Matched Obsidian Glass Cards Modal (Single & Multi)
 		local pickerItems = {
 			{name = "Balanced", desc = "Smooth everyday preset", ic = "sliders-horizontal"},
 			{name = "Fast", desc = "Snappy high-speed response", ic = "zap"},
@@ -3775,51 +3860,149 @@ function Library:CreateWindow(opts)
 		end
 		local pickerMode = "multi"
 
-		local upRow = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 38), BackgroundTransparency = 1, Parent = rBody})
-		T{p = upRow, t = "Option Picker", f = sans(W_.Medium), s = 11.5, c = "text", sz = UDim2.new(1, -148, 1, 0)}
-		local mpBtn = new("TextButton", {
-			Size = UDim2.fromOffset(138, 28), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-			Bg = "row", Tr = "rowTr", Text = tostring(countMulti()) .. " Selected", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "text",
-			AutoButtonColor = false, BorderSizePixel = 0, Parent = upRow,
-		}, {round(8), stroke("line", 1, C.lineTr)})
+		local function mkDropRow(order, titleTxt, initVal)
+			local row = new("Frame", {LayoutOrder = order, Size = UDim2.new(1, 0, 0, 38), BackgroundTransparency = 1, Parent = rBody})
+			T{p = row, t = titleTxt, f = sans(W_.Medium), s = 11.5, c = "text", sz = UDim2.new(1, -148, 1, 0)}
+			local b = new("TextButton", {
+				Size = UDim2.fromOffset(138, 28), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+				BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62, Text = "",
+				AutoButtonColor = false, BorderSizePixel = 0, Parent = row,
+			}, {round(8), stroke("line", 1, C.lineTr)})
+			local sc = new("UIScale", {Parent = b})
+			b.MouseButton1Down:Connect(function() tween(sc, 0.08, {Scale = 0.96}) end)
+			b.MouseButton1Up:Connect(function() tweenE(sc, 0.20, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
+			b.MouseLeave:Connect(function() tweenE(sc, 0.16, {Scale = 1}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out) end)
+			local lbl = T{p = b, t = initVal, f = sans(W_.Medium), s = 11, c = "text", pos = UDim2.fromOffset(11, 0), sz = UDim2.new(1, -30, 1, 0)}
+			icon(b, "chevron-down", 12, "sub", UDim2.new(1, -9, 0.5, 0), Vector2.new(1, 0.5))
+			return b, lbl
+		end
+		local sBtn, sLbl = mkDropRow(3, "Dropdown (Single)", singleVal)
+		hairline(rBody, 4)
+		local mpBtn, mpLbl = mkDropRow(5, "Dropdown (Multi)", tostring(countMulti()) .. " Selected")
 
 		local function openCardModal(isMulti)
 			pickerMode = isMulti and "multi" or "single"
-			local surfTop = C.winA:Lerp(Color3.fromRGB(22, 25, 32), 0.55)
-			local surfBot = C.winB:Lerp(Color3.fromRGB(12, 14, 19), 0.72)
+			-- Use TRUE active theme colors (never override warm Halloween/Christmas/Xianxia/Hacker into cold gray!)
+			local surfTop = C.winA:Lerp(C.accent, 0.04)
+			local surfBot = C.winB:Lerp(Color3.new(0, 0, 0), 0.12)
+			local tName = tostring(State.theme or "Classic")
+			local sparkTint2 = (tName == "Halloween" and rgb(168, 85, 247))
+				or (tName == "Christmas" and rgb(255, 224, 150))
+				or (tName == "Xianxia" and rgb(245, 198, 120))
+				or (tName == "Hacker" and rgb(52, 211, 153))
+				or C.sub
+
 			local overlay = new("Frame", {
-				Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.45,
+				Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.48,
 				ZIndex = 180, Parent = Inner,
 			}, {round(L.R_WIN)})
 			local modal = new("Frame", {
 				Size = UDim2.fromOffset(548, 352), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-				BackgroundColor3 = surfTop, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 185, Parent = overlay,
+				BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 185, Parent = overlay,
 			}, {
-				round(16), stroke(Color3.new(1, 1, 1), 1, 0.88),
+				round(16), stroke(C.accent, 1, 0.72),
 				new("UIGradient", {Rotation = 90, Color = ColorSequence.new(surfTop, surfBot)}),
 			})
+
+			-- Top accent sheen line matching active theme
+			new("Frame", {
+				Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = C.accent, BackgroundTransparency = 0.42,
+				BorderSizePixel = 0, ZIndex = 186, Parent = modal,
+			}, {
+				new("UIGradient", {Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.5, 0),
+					NumberSequenceKeypoint.new(1, 1),
+				})}),
+			})
+
+			-- Live ambient theme FX inside modal (twinkling stars + drifting sparks)
+			local fxAlive = true
+			local fxLayer = new("Frame", {
+				Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+				ClipsDescendants = true, ZIndex = 185, Parent = modal,
+			})
+			if ambientOn then
+				local mRng = Random.new()
+				-- Soft radial corner glow tinted to theme accent
+				new("Frame", {
+					Size = UDim2.fromOffset(220, 140), Position = UDim2.fromOffset(-60, -50),
+					BackgroundColor3 = C.accent, BackgroundTransparency = 0.955, BorderSizePixel = 0, ZIndex = 185, Parent = fxLayer,
+				}, {round("full")})
+				new("Frame", {
+					Size = UDim2.fromOffset(200, 130), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 60, 1, 50),
+					BackgroundColor3 = sparkTint2, BackgroundTransparency = 0.96, BorderSizePixel = 0, ZIndex = 185, Parent = fxLayer,
+				}, {round("full")})
+
+				-- Twinkling 4-point star sparkles
+				for i = 1, 8 do
+					local sz = mRng:NextInteger(8, 15)
+					local stImg = new("ImageLabel", {
+						Size = UDim2.fromOffset(sz, sz), AnchorPoint = Vector2.new(0.5, 0.5),
+						Position = UDim2.fromScale(mRng:NextNumber(0.06, 0.94), mRng:NextNumber(0.08, 0.92)),
+						BackgroundTransparency = 1, Image = THEME_ASSETS.ClassicStar,
+						ImageColor3 = (i % 2 == 0) and C.accent or sparkTint2,
+						ImageTransparency = mRng:NextNumber(0.45, 0.85), ZIndex = 185, Parent = fxLayer,
+					})
+					task.spawn(function()
+						while fxAlive and stImg.Parent do
+							local d = mRng:NextNumber(1.2, 2.5)
+							tween(stImg, d, {ImageTransparency = mRng:NextNumber(0.28, 0.58), Rotation = mRng:NextNumber(-20, 20)})
+							task.wait(d)
+							if not fxAlive or not stImg.Parent then break end
+							tween(stImg, d, {ImageTransparency = mRng:NextNumber(0.76, 0.95), Rotation = 0})
+							task.wait(d)
+						end
+					end)
+				end
+
+				-- Drifting ambient theme specks
+				local driftUp = (tName ~= "Christmas" and tName ~= "Hacker")
+				for i = 1, 10 do
+					local ps = mRng:NextInteger(2, 4)
+					local sx = mRng:NextNumber(0.04, 0.96)
+					local sy = mRng:NextNumber(0.05, 0.95)
+					local dot = new("Frame", {
+						Size = UDim2.fromOffset(ps, (tName == "Hacker") and (ps + 5) or ps),
+						Position = UDim2.fromScale(sx, sy),
+						BackgroundColor3 = (i % 3 == 0) and sparkTint2 or C.accent,
+						BackgroundTransparency = mRng:NextNumber(0.55, 0.85),
+						BorderSizePixel = 0, ZIndex = 185, Parent = fxLayer,
+					}, {round("full")})
+					task.spawn(function()
+						while fxAlive and dot.Parent do
+							local d = mRng:NextNumber(3.5, 6.5)
+							local nx = math.clamp(sx + mRng:NextNumber(-0.08, 0.08), 0.03, 0.97)
+							tween(dot, d, {Position = UDim2.fromScale(nx, driftUp and -0.05 or 1.05)})
+							task.wait(d)
+							if not fxAlive or not dot.Parent then break end
+							sx = mRng:NextNumber(0.04, 0.96)
+							dot.Position = UDim2.fromScale(sx, driftUp and 1.05 or -0.05)
+						end
+					end)
+				end
+			end
+
 			local msc = new("UIScale", {Scale = 0.94, Parent = modal})
 			local doneBtnRef = nil
 			tweenE(msc, 0.22, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 			local function closeModal()
+				fxAlive = false
 				tweenE(msc, 0.14, {Scale = 0.94}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 				tween(overlay, 0.14, {BackgroundTransparency = 1})
 				task.delay(0.15, function() if overlay.Parent then overlay:Destroy() end end)
 			end
 
-			-- Header: Title + Mode Pill + Single/Multi Switch + Close X
-			local titleLbl = T{p = modal, t = isMulti and "Select Options" or "Choose Option", f = sans(W_.Bold), s = 14.5, c = "text", pos = UDim2.fromOffset(18, 13), sz = UDim2.fromOffset(156, 22)}
+			-- Header: Title + Mode Badge Pill + Close X (Single & Multi strictly separated)
+			local titleLbl = T{p = modal, t = isMulti and "Select Options" or "Choose Option", f = sans(W_.Bold), s = 14.5, c = "text", pos = UDim2.fromOffset(18, 13), sz = UDim2.fromOffset(145, 22)}
 			titleLbl.ZIndex = 186
-
-			local mSeg = new("Frame", {
-				Size = UDim2.fromOffset(112, 24), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -52, 0, 12),
-				BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 187, Parent = modal,
-			}, {round(7), stroke("line", 1, C.lineTr)})
-			local segS = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = C.accent, BackgroundTransparency = isMulti and 1 or 0.84, Text = "Single", FontFace = sans(W_.SemiBold), TextSize = 9.5, TextColor3 = isMulti and C.sub or C.accent, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 188, Parent = mSeg}, {round(5)})
-			local segM = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.new(0.5, 0, 0, 2), BackgroundColor3 = C.accent, BackgroundTransparency = isMulti and 0.84 or 1, Text = "Multi", FontFace = sans(W_.SemiBold), TextSize = 9.5, TextColor3 = isMulti and C.accent or C.sub, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 188, Parent = mSeg}, {round(5)})
-			segS.MouseButton1Click:Connect(function() overlay:Destroy(); openCardModal(false) end)
-			segM.MouseButton1Click:Connect(function() overlay:Destroy(); openCardModal(true) end)
+			local modePill = new("Frame", {
+				Size = UDim2.fromOffset(isMulti and 82 or 86, 20), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(152, 24),
+				BackgroundColor3 = C.accent, BackgroundTransparency = 0.86, BorderSizePixel = 0, ZIndex = 186, Parent = modal,
+			}, {round("full"), stroke(C.accent, 1, 0.65)})
+			local mpTxt = T{p = modePill, t = isMulti and "Multi-Select" or "Single-Select", f = sans(W_.SemiBold), s = 9.5, c = "accent", xa = Enum.TextXAlignment.Center, sz = UDim2.fromScale(1, 1)}
+			mpTxt.ZIndex = 187
 
 			local closeX = new("TextButton", {
 				Size = UDim2.fromOffset(28, 28), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 10),
@@ -3828,13 +4011,13 @@ function Library:CreateWindow(opts)
 			icon(closeX, "x", 13, "sub", UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 188
 			closeX.MouseButton1Click:Connect(closeModal)
 
-			new("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromOffset(0, 48), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.93, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
+			new("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromOffset(0, 48), BackgroundColor3 = C.accent, BackgroundTransparency = 0.86, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
 
-			-- Search Box with Left Search Icon
+			-- Search Box matching active theme surface
 			local searchWrap = new("Frame", {
 				Size = UDim2.new(1, -36, 0, 36), Position = UDim2.fromOffset(18, 60),
-				BackgroundColor3 = rgb(7, 9, 13), BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 186, Parent = modal,
-			}, {round(10), stroke(Color3.new(1, 1, 1), 1, 0.90)})
+				BackgroundColor3 = surfBot, BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 186, Parent = modal,
+			}, {round(10), stroke(C.accent, 1, 0.78)})
 			icon(searchWrap, "search", 13, "mute", UDim2.new(0, 12, 0.5, 0), Vector2.new(0, 0.5)).ZIndex = 187
 			local searchBox = new("TextBox", {
 				Size = UDim2.new(1, -38, 1, 0), Position = UDim2.fromOffset(32, 0),
@@ -3843,12 +4026,12 @@ function Library:CreateWindow(opts)
 				TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, BorderSizePixel = 0, ZIndex = 187, Parent = searchWrap,
 			})
 
-			-- 2-Column 58px Obsidian Glass Card Grid
+			-- 2-Column 58px Theme-Matched Obsidian Glass Cards
 			local gridScroll = new("ScrollingFrame", {
 				Size = UDim2.new(1, -30, 0, 188), Position = UDim2.fromOffset(15, 106),
 				BackgroundTransparency = 1, BorderSizePixel = 0,
 				CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-				ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent, ScrollBarImageTransparency = 0.72,
+				ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent, ScrollBarImageTransparency = 0.65,
 				ZIndex = 186, Parent = modal,
 			}, {
 				new("UIPadding", {PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 7)}),
@@ -3862,15 +4045,15 @@ function Library:CreateWindow(opts)
 					if ql == "" or it.name:lower():find(ql, 1, true) or it.desc:lower():find(ql, 1, true) then
 						local on = isMulti and (multiSet[it.name] == true) or (singleVal == it.name)
 						local cBtn = new("TextButton", {
-							LayoutOrder = idx, BackgroundColor3 = on and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = on and 0.90 or 0.965,
+							LayoutOrder = idx, BackgroundColor3 = on and C.accent or surfTop:Lerp(Color3.new(1, 1, 1), 0.05), BackgroundTransparency = on and 0.87 or 0.35,
 							Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = gridScroll,
-						}, {round(11), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.52 or 0.91)})
+						}, {round(11), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.45 or 0.90)})
 
 						local ib = new("Frame", {
 							Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 11, 0.5, 0),
-							BackgroundColor3 = on and rgb(10, 12, 16) or Color3.new(1, 1, 1), BackgroundTransparency = on and 0.25 or 0.955,
+							BackgroundColor3 = surfBot, BackgroundTransparency = on and 0.15 or 0.35,
 							BorderSizePixel = 0, ZIndex = 188, Parent = cBtn,
-						}, {round(8), stroke(Color3.new(1, 1, 1), 1, on and 0.80 or 0.92)})
+						}, {round(8), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.65 or 0.90)})
 						icon(ib, it.ic, 15, on and "accent" or "sub", UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 189
 
 						T{p = cBtn, t = it.name, f = sans(W_.SemiBold), s = 12, c = "text", pos = UDim2.fromOffset(54, 12), sz = UDim2.new(1, -86, 0, 18)}.ZIndex = 188
@@ -3878,7 +4061,7 @@ function Library:CreateWindow(opts)
 
 						local ind = new("Frame", {
 							Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
-							BackgroundColor3 = on and C.accent or rgb(8, 10, 14), BackgroundTransparency = on and 0 or 0.45,
+							BackgroundColor3 = on and C.accent or surfBot, BackgroundTransparency = on and 0 or 0.30,
 							BorderSizePixel = 0, ZIndex = 188, Parent = cBtn,
 						}, {round(isMulti and 5 or "full"), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.1 or 0.80)})
 						if on then
@@ -3896,8 +4079,8 @@ function Library:CreateWindow(opts)
 								if doneBtnRef then doneBtnRef.Text = "Done (" .. tostring(countMulti()) .. ")" end
 							else
 								singleVal = it.name
-								mpBtn.Text = singleVal
-								notify{Title = "Option Picker", Content = "Selected: " .. singleVal, Type = "success", Duration = 2.2}
+								sLbl.Text = singleVal
+								notify{Title = "Dropdown", Content = "Selected: " .. singleVal, Type = "success", Duration = 2.2}
 								closeModal()
 							end
 						end)
@@ -3908,7 +4091,7 @@ function Library:CreateWindow(opts)
 			searchBox:GetPropertyChangedSignal("Text"):Connect(function() renderGrid(searchBox.Text) end)
 
 			-- Footer
-			new("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromOffset(0, 300), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.93, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
+			new("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromOffset(0, 300), BackgroundColor3 = C.accent, BackgroundTransparency = 0.86, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
 			local foot = new("Frame", {Size = UDim2.new(1, -36, 0, 32), Position = UDim2.fromOffset(18, 310), BackgroundTransparency = 1, ZIndex = 186, Parent = modal})
 			if isMulti then
 				local allB = new("TextButton", {Size = UDim2.fromOffset(86, 30), Bg = "row", Tr = "rowTr", Text = "Select All", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = foot}, {round(8), stroke("line", 1, C.lineTr)})
@@ -3925,16 +4108,17 @@ function Library:CreateWindow(opts)
 			doneB.MouseButton1Click:Connect(function()
 				if isMulti then
 					local c = countMulti()
-					mpBtn.Text = tostring(c) .. " Selected"
-					notify{Title = "Option Picker", Content = "Selected " .. tostring(c) .. " items", Type = "success", Duration = 2.2}
+					mpLbl.Text = tostring(c) .. " Selected"
+					notify{Title = "Dropdown (Multi)", Content = "Selected " .. tostring(c) .. " items", Type = "success", Duration = 2.2}
 				else
-					mpBtn.Text = singleVal
-					notify{Title = "Option Picker", Content = "Selected: " .. singleVal, Type = "success", Duration = 2.2}
+					sLbl.Text = singleVal
+					notify{Title = "Dropdown (Single)", Content = "Selected: " .. singleVal, Type = "success", Duration = 2.2}
 				end
 				closeModal()
 			end)
 		end
-		mpBtn.MouseButton1Click:Connect(function() openCardModal(pickerMode == "multi") end)
+		sBtn.MouseButton1Click:Connect(function() openCardModal(false) end)
+		mpBtn.MouseButton1Click:Connect(function() openCardModal(true) end)
 
 		return page
 	end
