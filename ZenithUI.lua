@@ -470,8 +470,10 @@ function Library:CreateWindow(opts)
 	local function autoScale()
 		local cam = workspace.CurrentCamera
 		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-		local maxS = 1.08
-		return math.clamp(math.min(vp.X * 0.85 / L.W, vp.Y * 0.83 / L.H, maxS) * CFG.Scale, 0.52, 1.25)
+		local isDesktop = (not UIS.TouchEnabled) or (vp.X >= 1100 and vp.Y >= 680)
+		local maxS = isDesktop and 1.38 or 1.08
+		local maxClamp = isDesktop and 1.45 or 1.25
+		return math.clamp(math.min(vp.X * (isDesktop and 0.88 or 0.85) / L.W, vp.Y * (isDesktop and 0.86 or 0.83) / L.H, maxS) * CFG.Scale, 0.52, maxClamp)
 	end
 	Scale.Scale = CFG.AutoScale and autoScale() or CFG.Scale
 	if CFG.AutoScale and workspace.CurrentCamera then
@@ -1937,7 +1939,7 @@ function Library:CreateWindow(opts)
 			if resizing and isMove(i) then
 				local d = i.Position - rStart
 				local delta = (d.X + d.Y) / 760
-				Scale.Scale = math.clamp(rStartScale + delta, 0.55, 1.40)
+				Scale.Scale = math.clamp(rStartScale + delta, 0.55, 1.60)
 			end
 		end)
 	end
@@ -2579,7 +2581,7 @@ function Library:CreateWindow(opts)
 	-- ============================================================
 	local flags, flagObjs = {}, {}
 	local pendingLoadedFlags = {}
-	local unloadCallbacks, trackedConns = {}, {}
+	local unloadCallbacks, trackedConns, configLoadedCallbacks = {}, {}, {}
 	local unloaded = false
 
 	Window.Flags = flagObjs
@@ -2791,16 +2793,24 @@ function Library:CreateWindow(opts)
 			if type(data.__meta.showTabNames) == "boolean" then State.showTabNames = data.__meta.showTabNames end
 			for _, fn in ipairs(reg) do pcall(fn, true) end
 		end
+		-- Atomic 2-phase load: restore ALL flags silently first (2nd arg silent=true), then notify listeners once
+		Window._isLoadingConfig = true
 		table.clear(pendingLoadedFlags)
+		local loadedMap = {}
 		for k, v in pairs(data) do
 			if k ~= "__meta" then
 				local rv = jsonRestore(v)
+				loadedMap[k] = rv
 				if flags[k] then
-					pcall(flags[k].set, rv)
+					pcall(flags[k].set, rv, true)
 				else
 					pendingLoadedFlags[k] = rv
 				end
 			end
+		end
+		Window._isLoadingConfig = false
+		for _, cb in ipairs(configLoadedCallbacks) do
+			pcall(cb, cleanName, loadedMap)
 		end
 		State.activeConfig = cleanName
 		saveState()
@@ -2832,14 +2842,21 @@ function Library:CreateWindow(opts)
 		if not data then return false, err end
 		if type(data.flags) ~= "table" then return false, "Share code has no flags" end
 		local count = 0
+		Window._isLoadingConfig = true
+		local impMap = {}
 		for k, v in pairs(data.flags) do
-			if flags[k] and pcall(flags[k].set, jsonRestore(v)) then count += 1 end
+			local rv = jsonRestore(v)
+			impMap[k] = rv
+			if flags[k] and pcall(flags[k].set, rv, true) then count += 1 end
 		end
+		Window._isLoadingConfig = false
 		if data.theme and THEMES[data.theme] then setTheme(data.theme) end
 		if data.extra ~= nil and type(importFn) == "function" then pcall(importFn, data.extra) end
+		for _, cb in ipairs(configLoadedCallbacks) do pcall(cb, data.name or "Import", impMap) end
 		return true, count
 	end
 
+	Window.OnConfigLoaded = function(_, fn) if type(fn) == "function" then table.insert(configLoadedCallbacks, fn) end end
 	Window.SaveConfig = function(_, name, desc) return cfgSave(name, desc) end
 	Window.LoadConfig = function(_, name) return cfgLoad(name) end
 	Window.DeleteConfig = function(_, name) return cfgDelete(name) end
