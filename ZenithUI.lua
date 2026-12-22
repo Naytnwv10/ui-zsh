@@ -672,7 +672,7 @@ function Library:CreateWindow(opts)
 		ElasticBehavior = Enum.ElasticBehavior.Never, Parent = NavHolder,
 	}, {
 		new("UIListLayout", {
-			FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6),
+			FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8),
 			VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 		new("UIPadding", {PaddingLeft = UDim.new(0, L.PAD), PaddingRight = UDim.new(0, L.PAD), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 6)}),
@@ -917,7 +917,7 @@ function Library:CreateWindow(opts)
 		local relX = L.PAD - NavScroll.CanvasPosition.X
 		for _, t in ipairs(ordered) do
 			if t == cur then break end
-			relX += t.btn.Size.X.Offset + 6
+			relX += t.btn.Size.X.Offset + 8
 		end
 		local w = cur.btn.Size.X.Offset
 		ActivePill.Visible = true
@@ -963,7 +963,7 @@ function Library:CreateWindow(opts)
 				local txt = (t.lbl and t.lbl.Text ~= "") and t.lbl.Text or n
 				local fsz = (t.lbl and t.lbl.TextSize and t.lbl.TextSize > 0) and t.lbl.TextSize or 14.2
 				local tw = math.ceil(measure(txt, sans(W_.Medium), fsz))
-				t.btn.Size = UDim2.fromOffset(tw + 49, 34)
+				t.btn.Size = UDim2.fromOffset(math.ceil(tw * 1.15) + 54, 34)
 				t.ico.AnchorPoint = Vector2.new(0, 0.5)
 				t.ico.Position = UDim2.new(0, 12.5, 0.5, 0)
 				t.lbl.Visible = true
@@ -1036,15 +1036,16 @@ function Library:CreateWindow(opts)
 		ic = (ic and LUCIDE[ic]) and ic or "list"
 		local tw = math.ceil(measure(name, sans(W_.Medium), 14.2))
 		local btn = new("TextButton", {
-			Name = name, LayoutOrder = #TabOrder + 1, Size = UDim2.fromOffset(tw + 49, 34),
-			BackgroundColor3 = C.tabOn, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = NavScroll,
+			Name = name, LayoutOrder = #TabOrder + 1, Size = UDim2.fromOffset(math.ceil(tw * 1.15) + 54, 34),
+			BackgroundColor3 = C.tabOn, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ClipsDescendants = true, Parent = NavScroll,
 		}, {round(L.R_TAB)})
 		local line = stroke("tabLine", 1, 1); line.Parent = btn
 		local ico = icon(btn, ic, 15.5, "sub", UDim2.new(0, 12.5, 0.5, 0), Vector2.new(0, 0.5))
 		local lbl = T{
 			p = btn, t = name, f = sans(W_.Medium), s = 14.2, c = "sub",
-			pos = UDim2.fromOffset(33.5, 0), sz = UDim2.new(1, -38, 1, 0),
+			pos = UDim2.fromOffset(33.5, 0), sz = UDim2.new(1, -40, 1, 0),
 		}
+		lbl.TextTruncate = Enum.TextTruncate.AtEnd
 		Tabs[name] = {btn = btn, lbl = lbl, ico = ico, line = line, idx = #TabOrder + 1}
 		table.insert(TabOrder, name)
 
@@ -4211,13 +4212,17 @@ function Library:CreateWindow(opts)
 			local st = init and true or false
 			local row = new("TextButton", {LayoutOrder = order, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = parent})
 			T{p = row, t = label, f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(1, -50, 1, 0)}
-			local track = new("Frame", {Size = UDim2.fromOffset(36, 19), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = st and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = st and 0 or 0.91, BorderSizePixel = 0, Parent = row}, {round("full"), stroke(st and C.accent or Color3.new(1, 1, 1), 1, st and 0.45 or 0.88)})
-			local knob = new("Frame", {Size = UDim2.fromOffset(13, 13), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, st and 20 or 3, 0.5, 0), BackgroundColor3 = st and rgb(12, 14, 18) or rgb(230, 234, 240), BorderSizePixel = 0, Parent = track}, {round("full")})
+			local tStr = stroke(st and C.accent or Color3.new(1, 1, 1), 1, st and 0.45 or 0.88)
+			local track = new("Frame", {Size = UDim2.fromOffset(36, 19), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = st and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = st and 0 or 0.91, BorderSizePixel = 0, Parent = row}, {round("full"), tStr})
+			local knob = new("Frame", {Size = UDim2.fromOffset(13, 13), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, st and 20 or 3, 0.5, 0), BackgroundColor3 = st and C.accentFg or rgb(230, 234, 240), BorderSizePixel = 0, Parent = track}, {round("full")})
 			local function applyVisual(v)
 				st = v and true or false
 				tween(track, 0.16, {BackgroundColor3 = st and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = st and 0 or 0.91})
-				tweenE(knob, 0.22, {Position = UDim2.new(0, st and 20 or 3, 0.5, 0), BackgroundColor3 = st and rgb(12, 14, 18) or rgb(230, 234, 240)}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+				tStr.Color = st and C.accent or Color3.new(1, 1, 1)
+				tStr.Transparency = st and 0.45 or 0.88
+				tweenE(knob, 0.22, {Position = UDim2.new(0, st and 20 or 3, 0.5, 0), BackgroundColor3 = st and C.accentFg or rgb(230, 234, 240)}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 			end
+			themed(function() applyVisual(st) end)
 			row.MouseButton1Click:Connect(function()
 				applyVisual(not st)
 				if cb then pcall(cb, st) end
