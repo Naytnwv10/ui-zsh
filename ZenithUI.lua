@@ -344,6 +344,9 @@ function Library:CreateWindow(opts)
 					if type(a.activeConfig) == "string" and a.activeConfig ~= "" then State.activeConfig = a.activeConfig end
 					if a.language == "th" or a.language == "en" then State.language = a.language end
 					if type(a.autoHideOnRun) == "boolean" then State.autoHideOnRun = a.autoHideOnRun end
+					if type(a.antiAfk) == "boolean" then State.antiAfk = a.antiAfk end
+					if type(a.autoRejoin) == "boolean" then State.autoRejoin = a.autoRejoin end
+					if type(a.fpsBoost) == "boolean" then State.fpsBoost = a.fpsBoost end
 				end
 			end
 		end)
@@ -358,6 +361,9 @@ function Library:CreateWindow(opts)
 				activeConfig = State.activeConfig,
 				language = State.language,
 				autoHideOnRun = State.autoHideOnRun,
+				antiAfk = State.antiAfk,
+				autoRejoin = State.autoRejoin,
+				fpsBoost = State.fpsBoost,
 			}))
 		end)
 		if opts.PersistState == false then return end
@@ -651,20 +657,7 @@ function Library:CreateWindow(opts)
 		Size = UDim2.new(1, 0, 0, 1), AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1),
 		Bg = "divider", Tr = "divTr", BorderSizePixel = 0, Parent = NavHolder,
 	})
-	-- Sliding active tab pill sits cleanly behind the tab buttons inside NavHolder
-	local TAB_H = 34
-	local TAB_Y = 5
-	local ActivePill = new("Frame", {
-		Name = "ActivePill", ZIndex = 1, Size = UDim2.fromOffset(0, TAB_H),
-		Position = UDim2.fromOffset(L.PAD, TAB_Y), Bg = "tabOn", Tr = "tabOnTr",
-		BorderSizePixel = 0, Visible = false, Parent = NavHolder,
-	}, {round(L.R_TAB)})
-	local ActivePillLine = stroke("tabLine", 1, C.tabLineTr); ActivePillLine.Parent = ActivePill
-	local ActivePillSheen = new("Frame", {
-		Size = UDim2.new(1, -10, 0, 1), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 1),
-		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = ActivePill,
-	})
-
+	-- Responsive horizontal tab bar (active pill embedded inside each tab button so it can never drift/overlap)
 	local NavScroll = new("ScrollingFrame", {
 		ZIndex = 2, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
 		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X,
@@ -672,12 +665,50 @@ function Library:CreateWindow(opts)
 		ElasticBehavior = Enum.ElasticBehavior.Never, Parent = NavHolder,
 	}, {
 		new("UIListLayout", {
-			FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8),
+			FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5),
 			VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
-		new("UIPadding", {PaddingLeft = UDim.new(0, L.PAD), PaddingRight = UDim.new(0, L.PAD), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 6)}),
+		new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 6)}),
 	})
-	local function navMax() return math.max(NavScroll.AbsoluteCanvasSize.X - NavScroll.AbsoluteWindowSize.X, 0) end
+	local function navScale()
+		return (Scale and Scale.Scale > 0) and Scale.Scale or 1
+	end
+	local function navMax()
+		local s = navScale()
+		return math.max((NavScroll.AbsoluteCanvasSize.X - NavScroll.AbsoluteWindowSize.X) / s, 0)
+	end
+	do
+		local leftHint = new("TextButton", {
+			ZIndex = 5, Size = UDim2.fromOffset(22, 34), Position = UDim2.fromOffset(2, 5),
+			BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.52,
+			Text = "<", FontFace = sans(W_.Bold), TextSize = 13, Tx = "text",
+			AutoButtonColor = false, BorderSizePixel = 0, Visible = false, Parent = NavHolder,
+		}, {round(7)})
+		local rightHint = new("TextButton", {
+			ZIndex = 5, Size = UDim2.fromOffset(22, 34), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -2, 0, 5),
+			BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.52,
+			Text = ">", FontFace = sans(W_.Bold), TextSize = 13, Tx = "text",
+			AutoButtonColor = false, BorderSizePixel = 0, Visible = false, Parent = NavHolder,
+		}, {round(7)})
+		local function updateNavHints()
+			local mx = navMax()
+			local cx = NavScroll.CanvasPosition.X
+			leftHint.Visible = (mx > 4 and cx > 3)
+			rightHint.Visible = (mx > 4 and cx < mx - 3)
+		end
+		leftHint.MouseButton1Click:Connect(function()
+			local tx = math.max(0, NavScroll.CanvasPosition.X - 150)
+			tweenE(NavScroll, 0.22, {CanvasPosition = Vector2.new(tx, 0)}, Enum.EasingStyle.Quint)
+		end)
+		rightHint.MouseButton1Click:Connect(function()
+			local tx = math.min(navMax(), NavScroll.CanvasPosition.X + 150)
+			tweenE(NavScroll, 0.22, {CanvasPosition = Vector2.new(tx, 0)}, Enum.EasingStyle.Quint)
+		end)
+		NavScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(updateNavHints)
+		NavScroll:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(updateNavHints)
+		NavScroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(updateNavHints)
+		task.defer(updateNavHints)
+	end
 
 	local navDrag = {on = false, moved = false, sx = 0, sc = 0}
 	local function navPress(i)
@@ -718,16 +749,18 @@ function Library:CreateWindow(opts)
 	new("Frame", {
 		Size = UDim2.new(1, 0, 0, 1), Bg = "divider", Tr = "divTr", BorderSizePixel = 0, Parent = Foot,
 	})
-	-- Live Key Countdown Timer (bottom-left footer, ultra-clean without icon box)
+	-- Bottom-left footer kept blank by default (enable only if opts.ShowKeyTimer == true)
+	local showKeyTimer = (opts.ShowKeyTimer == true)
 	local keyDot = new("Frame", {
 		Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, L.PAD, 0.5, 0), BackgroundColor3 = C.ok,
-		BorderSizePixel = 0, Parent = Foot,
+		BorderSizePixel = 0, Visible = showKeyTimer, Parent = Foot,
 	}, {round("full")})
 	local keyTimeLbl = T{
-		p = Foot, t = "Key  24:00:00", f = mono(W_.SemiBold), s = 10.4, c = "text",
+		p = Foot, t = "", f = mono(W_.SemiBold), s = 10.4, c = "text",
 		pos = UDim2.fromOffset(L.PAD + 12, 0), sz = UDim2.fromOffset(210, L.FOOT),
 	}
+	keyTimeLbl.Visible = showKeyTimer
 	local keyRemaining = (type(opts.KeyExpiresIn) == "number") and opts.KeyExpiresIn or 86400
 	local keyCustomText = (type(opts.KeyLabel) == "string" and opts.KeyLabel ~= "") and opts.KeyLabel or nil
 	local function formatKeyTime(sec)
@@ -742,6 +775,14 @@ function Library:CreateWindow(opts)
 		return string.format("Key  %02d:%02d:%02d", h, m, s)
 	end
 	local function paintKeyTimer()
+		if not showKeyTimer then
+			keyDot.Visible = false
+			keyTimeLbl.Visible = false
+			keyTimeLbl.Text = ""
+			return
+		end
+		keyDot.Visible = true
+		keyTimeLbl.Visible = true
 		if keyCustomText then
 			keyTimeLbl.Text = keyCustomText
 			keyDot.BackgroundColor3 = C.ok
@@ -756,94 +797,195 @@ function Library:CreateWindow(opts)
 			keyDot.BackgroundColor3 = C.ok
 		end
 	end
-	-- Smart Website Key Timer Sync (supports both /api/verify & /api/script without kicking)
-	local function _extractKeyRemaining(data)
-		if type(data) ~= "table" then return nil end
-		local relKeys = {"remaining_seconds", "remainingSeconds", "remaining", "expiresIn", "expires_in", "timeLeft", "time_left", "ttl"}
-		for _, k in ipairs(relKeys) do
-			local v = tonumber(data[k])
-			if v and v == v then return math.max(0, math.floor(v)) end
-		end
-		local tsKeys = {"expires_at", "expiresAt", "expire_at", "expireAt", "expired_at", "expiry"}
-		for _, k in ipairs(tsKeys) do
-			local raw = data[k]
-			local v = tonumber(raw)
-			if v and v == v then
-				if v > 1e12 then v = v / 1000 end
-				return math.max(0, math.floor(v - os.time()))
-			end
-		end
-		if type(data.data) == "table" then
-			return _extractKeyRemaining(data.data)
-		end
-		return nil
-	end
-	if type(opts.KeyExpiresIn) ~= "number" and not keyCustomText and opts.AutoSyncKeyTimer ~= false then
+	-- Smart Website Key Timer Sync (ISO-8601 + Unix s/ms + duration strings + KeyFile + F9 diagnostics)
+	if showKeyTimer and type(opts.KeyExpiresIn) ~= "number" and not keyCustomText and opts.AutoSyncKeyTimer ~= false then
 		task.spawn(function()
+			local function _parseIso8601(str)
+				if type(str) ~= "string" then return nil end
+				local y, mo, d, H, M, S, rest = str:match("(%d%d%d%d)%-(%d%d)%-(%d%d)[T ](%d%d):(%d%d):(%d%d)(.*)")
+				if not y then return nil end
+				local okDT, dt = pcall(function()
+					return DateTime.fromUniversalTime(tonumber(y), tonumber(mo), tonumber(d), tonumber(H), tonumber(M), tonumber(S))
+				end)
+				if not (okDT and dt) then return nil end
+				local unix = dt.UnixTimestamp
+				local sign, oh, om = tostring(rest or ""):match("([%+%-])(%d%d):?(%d%d)")
+				if sign then
+					local off = tonumber(oh) * 3600 + tonumber(om) * 60
+					unix = (sign == "+") and (unix - off) or (unix + off)
+				end
+				return math.max(0, math.floor(unix - os.time()))
+			end
+			local function _parseDurationStr(str)
+				if type(str) ~= "string" then return nil end
+				local s = str:gsub("^%s+", ""):gsub("%s+$", "")
+				local dd, hh, mm, ss = s:match("^(%d+)d%s+(%d+):(%d+):(%d+)$")
+				if dd then return tonumber(dd)*86400 + tonumber(hh)*3600 + tonumber(mm)*60 + tonumber(ss) end
+				local h2, m2, s2 = s:match("^(%d+):(%d+):(%d+)$")
+				if h2 then return tonumber(h2)*3600 + tonumber(m2)*60 + tonumber(s2) end
+				local num, unit = s:match("^([%d%.]+)%s*([smhdSMHD])$")
+				if num then
+					local n = tonumber(num); unit = unit:lower()
+					if unit == "s" then return math.floor(n) end
+					if unit == "m" then return math.floor(n * 60) end
+					if unit == "h" then return math.floor(n * 3600) end
+					if unit == "d" then return math.floor(n * 86400) end
+				end
+				return nil
+			end
+			local function _extractKeyRemaining(data, depth)
+				if type(data) ~= "table" or (depth or 0) > 4 then return nil end
+				local relKeys = {
+					"remaining_seconds", "remainingSeconds", "remaining",
+					"remaining_ms", "remainingMs", "expiresIn", "expires_in",
+					"timeLeft", "time_left", "timeRemaining", "time_remaining", "ttl",
+				}
+				for _, k in ipairs(relKeys) do
+					local raw = data[k]
+					if raw ~= nil then
+						local v = tonumber(raw)
+						if v and v == v then
+							if k:lower():sub(-2) == "ms" then v = v / 1000 end
+							return math.max(0, math.floor(v))
+						end
+						local ds = _parseDurationStr(raw)
+						if ds ~= nil then return math.max(0, math.floor(ds)) end
+						local iso = _parseIso8601(raw)
+						if iso ~= nil then return iso end
+					end
+				end
+				local tsKeys = {"expires_at", "expiresAt", "expire_at", "expireAt", "expired_at", "expiry", "exp", "validUntil", "valid_until", "endTime", "end_time"}
+				for _, k in ipairs(tsKeys) do
+					local raw = data[k]
+					if raw ~= nil then
+						local v = tonumber(raw)
+						if v and v == v then
+							if v > 1e12 then v = v / 1000 end
+							return math.max(0, math.floor(v - os.time()))
+						end
+						local iso = _parseIso8601(raw)
+						if iso ~= nil then return iso end
+					end
+				end
+				for _, sub in ipairs({"data", "key", "license", "result", "session", "user"}) do
+					if type(data[sub]) == "table" then
+						local r = _extractKeyRemaining(data[sub], (depth or 0) + 1)
+						if r ~= nil then return r end
+					end
+				end
+				return nil
+			end
 			local env = (getgenv and getgenv()) or _G
-			local key = tostring(opts.Key or env.ZS_KEY or env.ZenithKey or "")
-			if key == "" or key == "YOUR_KEY_HERE" then return end
+			local key, keySrc = "", "none"
+			local candidates = {
+				{"opts.Key", opts.Key},
+				{"getgenv.ZS_KEY", env.ZS_KEY},
+				{"getgenv.ZenithKey", env.ZenithKey},
+				{"getgenv.ZENITH_KEY", env.ZENITH_KEY},
+				{"getgenv.SCRIPT_KEY", env.SCRIPT_KEY},
+				{"_G.ZS_KEY", _G.ZS_KEY},
+				{"_G.ZenithKey", _G.ZenithKey},
+			}
+			for _, pair in ipairs(candidates) do
+				local v = (pair[2] ~= nil) and tostring(pair[2]):gsub("^%s+", ""):gsub("%s+$", "") or ""
+				if v ~= "" and v ~= "YOUR_KEY_HERE" then
+					key, keySrc = v, pair[1]
+					break
+				end
+			end
+			if key == "" and type(isfile) == "function" and type(readfile) == "function" then
+				local files = {}
+				if type(opts.KeyFile) == "string" and opts.KeyFile ~= "" then files[#files + 1] = opts.KeyFile end
+				for _, fn in ipairs({"ZenithKey.txt", "ZS_KEY.txt", "zenith_key.txt", "key.txt"}) do files[#files + 1] = fn end
+				for _, fn in ipairs(files) do
+					local okF, exists = pcall(isfile, fn)
+					if okF and exists then
+						local okR, txt = pcall(readfile, fn)
+						local v = (okR and type(txt) == "string") and txt:gsub("^%s+", ""):gsub("%s+$", "") or ""
+						if v ~= "" and v ~= "YOUR_KEY_HERE" then
+							key, keySrc = v, "file:" .. fn
+							break
+						end
+					end
+				end
+			end
+			if key == "" then
+				warn("[ZenithUI KeySync] No key found in getgenv/opts/KeyFile -> using 24h fallback")
+				return
+			end
 			local httpSvc = game:GetService("HttpService")
 			local hwid = ""
 			pcall(function()
 				hwid = tostring((gethwid and gethwid()) or game:GetService("RbxAnalyticsService"):GetClientId() or "")
 			end)
-			local reqFn = request or http_request or (syn and syn.request)
-			local function tryParse(body)
-				if type(body) ~= "string" or body == "" then return false end
+			local reqFn = request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
+			local function tryParse(tag, body, statusCode)
+				if type(body) ~= "string" or body == "" then
+					warn(("[ZenithUI KeySync] %s empty body (status=%s)"):format(tag, tostring(statusCode)))
+					return false
+				end
 				local okJ, data = pcall(function() return httpSvc:JSONDecode(body) end)
-				if not okJ or type(data) ~= "table" then return false end
-				local sec = _extractKeyRemaining(data)
+				if not okJ or type(data) ~= "table" then
+					warn(("[ZenithUI KeySync] %s non-JSON (status=%s): %s"):format(tag, tostring(statusCode), body:sub(1, 180)))
+					return false
+				end
+				local sec = _extractKeyRemaining(data, 0)
 				if sec ~= nil then
 					keyRemaining = sec
 					paintKeyTimer()
-					print("[ZenithUI] Key timer synced:", sec, "s")
+					print(("[ZenithUI KeySync] Synced from %s (%s): %ds"):format(tag, keySrc, sec))
 					return true
 				end
 				local ks = {}
 				for k in pairs(data) do ks[#ks + 1] = tostring(k) end
-				print("[ZenithUI] Key JSON keys (no expiry field matched):", table.concat(ks, ", "))
+				warn(("[ZenithUI KeySync] %s no expiry field (keys: %s)"):format(tag, table.concat(ks, ", ")))
 				return false
 			end
-			-- 1. Try zenith-get-key /api/verify (GET)
 			local verifyUrl = opts.KeyVerifyUrl or ("https://zenith-get-key.vercel.app/api/verify?key=" .. httpSvc:UrlEncode(key) .. "&hwid=" .. httpSvc:UrlEncode(hwid))
-			local rawBody = nil
+			local rawBody, stCode = nil, nil
 			if reqFn then
 				local ok, res = pcall(reqFn, {Url = verifyUrl, Method = "GET"})
-				if ok and res and res.Body then rawBody = res.Body end
+				if ok and res then rawBody = res.Body; stCode = res.StatusCode end
 			else
 				local ok, b = pcall(function() return game:HttpGet(verifyUrl) end)
-				if ok then rawBody = b end
+				if ok then rawBody = b; stCode = 200 end
 			end
-			if tryParse(rawBody) then return end
-			-- 2. Fallback: Try zenith-soul-shop /api/script (POST)
+			if tryParse("/api/verify", rawBody, stCode) then return end
 			if reqFn then
-				local shopUrl = opts.KeyScriptUrl or "https://zenith-soul-shop.vercel.app/api/script"
-				local ok, res = pcall(reqFn, {
-					Url = shopUrl,
-					Method = "POST",
-					Headers = {["Content-Type"] = "application/json"},
-					Body = httpSvc:JSONEncode({
-						key = key, hwid = hwid,
-						game_id = tostring(game.PlaceId),
-						place_id = tostring(game.PlaceId),
-						executor = (identifyexecutor and identifyexecutor()) or (getexecutorname and getexecutorname()) or "Unknown",
-					}),
+				local payload = httpSvc:JSONEncode({
+					key = key, hwid = hwid,
+					game_id = tostring(game.PlaceId),
+					place_id = tostring(game.PlaceId),
+					placeId = tostring(game.PlaceId),
+					executor = (identifyexecutor and identifyexecutor()) or (getexecutorname and getexecutorname()) or "Unknown",
 				})
-				if ok and res and res.Body then tryParse(res.Body) end
+				local shopUrl = opts.KeyScriptUrl or "https://zenith-soul-shop.vercel.app/api/script"
+				local okS, resS = pcall(reqFn, {
+					Url = shopUrl, Method = "POST",
+					Headers = {["Content-Type"] = "application/json"}, Body = payload,
+				})
+				if okS and resS and tryParse("/api/script", resS.Body, resS.StatusCode) then return end
+				local hbUrl = opts.KeyLiveStatusUrl or "https://zenith-soul-shop.vercel.app/api/live-status"
+				local okH, resH = pcall(reqFn, {
+					Url = hbUrl, Method = "POST",
+					Headers = {["Content-Type"] = "application/json"}, Body = payload,
+				})
+				if okH and resH then tryParse("/api/live-status", resH.Body, resH.StatusCode) end
 			end
 		end)
 	end
 	paintKeyTimer()
-	task.spawn(function()
-		while Gui.Parent do
-			task.wait(1)
-			if not keyCustomText and keyRemaining > 0 then
-				keyRemaining = math.max(0, keyRemaining - 1)
-				paintKeyTimer()
+	if showKeyTimer then
+		task.spawn(function()
+			while Gui.Parent do
+				task.wait(1)
+				if not keyCustomText and keyRemaining > 0 then
+					keyRemaining = math.max(0, keyRemaining - 1)
+					paintKeyTimer()
+				end
 			end
-		end
-	end)
+		end)
+	end
 	themed(function() paintKeyTimer() end)
 	local prettyKey = CFG.ToggleKey.Name:gsub("RightControl", "Right Ctrl"):gsub("LeftControl", "Left Ctrl"):gsub("RightShift", "Right Shift")
 	T{
@@ -899,99 +1041,49 @@ function Library:CreateWindow(opts)
 		end
 	end
 
-	local activePillTween
-	local function moveActivePill(instant)
-		local cur = Current and Tabs[Current]
-		if not (cur and cur.btn and cur.btn.Parent) then ActivePill.Visible = false; return end
-		local ordered = {}
-		for _, t in pairs(Tabs) do
-			if t and t.btn and t.btn.Parent and t.btn.Visible then
-				table.insert(ordered, t)
-			end
-		end
-		table.sort(ordered, function(a, b)
-			local la, lb = a.btn.LayoutOrder, b.btn.LayoutOrder
-			if la ~= lb then return la < lb end
-			return (a.idx or 0) < (b.idx or 0)
-		end)
-		local relX = L.PAD - NavScroll.CanvasPosition.X
-		for _, t in ipairs(ordered) do
-			if t == cur then break end
-			relX += t.btn.Size.X.Offset + 8
-		end
-		local w = cur.btn.Size.X.Offset
-		ActivePill.Visible = true
-		if activePillTween then pcall(function() activePillTween:Cancel() end); activePillTween = nil end
-		local targetPos = UDim2.fromOffset(relX, TAB_Y)
-		local targetSize = UDim2.fromOffset(w, TAB_H)
-		if instant then
-			ActivePill.Position = targetPos
-			ActivePill.Size = targetSize
-		else
-			ActivePill.Position = UDim2.fromOffset(ActivePill.Position.X.Offset, TAB_Y)
-			ActivePill.Size = UDim2.fromOffset(ActivePill.Size.X.Offset, TAB_H)
-			activePillTween = tweenE(ActivePill, 0.24, {
-				Position = targetPos,
-				Size = targetSize,
-			}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-		end
-	end
-	NavScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
-		if ActivePill.Visible then moveActivePill(true) end
-	end)
-
+	local function moveActivePill(_) end
 	local function paintTabs(instant)
 		local d = instant and 0 or 0.16
-		ActivePill.BackgroundColor3 = C.tabOn
-		ActivePill.BackgroundTransparency = C.tabOnTr
-		ActivePillLine.Color = C.tabLine
-		ActivePillLine.Transparency = C.tabLineTr
 		for n, t in pairs(Tabs) do
 			local on = (n == Current)
-			t.btn.BackgroundTransparency = 1
-			t.line.Transparency = 1
+			t.btn.BackgroundColor3 = C.tabOn
+			tween(t.btn, d, {BackgroundTransparency = on and C.tabOnTr or 1})
+			t.line.Color = C.tabLine
+			tween(t.line, d, {Transparency = on and C.tabLineTr or 1})
 			tween(t.ico, d, {ImageColor3 = on and C.text or C.sub})
 			tween(t.lbl, d, {TextColor3 = on and C.text or C.sub})
 		end
-		moveActivePill(instant)
 	end
 	themed(function(instant) paintTabs(instant) end)
 
 	local function layoutTabs()
-		for n, t in pairs(Tabs) do
+		for _, t in pairs(Tabs) do
 			if showTabNames then
-				local txt = (t.lbl and t.lbl.Text ~= "") and t.lbl.Text or n
-				local fsz = (t.lbl and t.lbl.TextSize and t.lbl.TextSize > 0) and t.lbl.TextSize or 14.2
-				local tw = math.ceil(measure(txt, sans(W_.Medium), fsz))
-				t.btn.Size = UDim2.fromOffset(math.ceil(tw * 1.15) + 54, 34)
-				t.ico.AnchorPoint = Vector2.new(0, 0.5)
-				t.ico.Position = UDim2.new(0, 12.5, 0.5, 0)
+				t.btn.AutomaticSize = Enum.AutomaticSize.X
+				t.btn.Size = UDim2.fromOffset(0, 34)
 				t.lbl.Visible = true
 			else
-				t.btn.Size = UDim2.fromOffset(38, 34)
-				t.ico.AnchorPoint = Vector2.new(0.5, 0.5)
-				t.ico.Position = UDim2.fromScale(0.5, 0.5)
+				t.btn.AutomaticSize = Enum.AutomaticSize.None
+				t.btn.Size = UDim2.fromOffset(36, 34)
 				t.lbl.Visible = false
 			end
 		end
 		paintTabs(true)
-		task.defer(function()
-			if ActivePill and ActivePill.Parent then moveActivePill(true) end
-		end)
 	end
 
 	local function reveal(btn)
 		task.defer(function()
-			local w = NavScroll.AbsoluteWindowSize.X
-			local left = btn.AbsolutePosition.X - NavScroll.AbsolutePosition.X
-			local right = left + btn.AbsoluteSize.X
+			local s = navScale()
+			local w = NavScroll.AbsoluteWindowSize.X / s
+			local left = (btn.AbsolutePosition.X - NavScroll.AbsolutePosition.X) / s
+			local right = left + btn.AbsoluteSize.X / s
 			local cur = NavScroll.CanvasPosition.X
-			local margin = 14 * Scale.Scale
+			local margin = 18
 			local target
 			if left < margin then target = cur + left - margin
 			elseif right > w - margin then target = cur + right - (w - margin) end
 			if target then
-				tweenE(NavScroll, 0.3, {CanvasPosition = Vector2.new(math.clamp(target, 0, navMax()), 0)}, Enum.EasingStyle.Quint)
+				tweenE(NavScroll, 0.25, {CanvasPosition = Vector2.new(math.clamp(target, 0, navMax()), 0)}, Enum.EasingStyle.Quint)
 			end
 		end)
 	end
@@ -1034,18 +1126,29 @@ function Library:CreateWindow(opts)
 	local function addTab(name, ic)
 		if Tabs[name] then return Pages[name] end
 		ic = (ic and LUCIDE[ic]) and ic or "list"
-		local tw = math.ceil(measure(name, sans(W_.Medium), 14.2))
 		local btn = new("TextButton", {
-			Name = name, LayoutOrder = #TabOrder + 1, Size = UDim2.fromOffset(math.ceil(tw * 1.15) + 54, 34),
-			BackgroundColor3 = C.tabOn, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ClipsDescendants = true, Parent = NavScroll,
-		}, {round(L.R_TAB)})
+			Name = name, LayoutOrder = #TabOrder + 1, Size = UDim2.fromOffset(0, 34),
+			AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundColor3 = C.tabOn, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = NavScroll,
+		}, {
+			round(L.R_TAB),
+			new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)}),
+			new("UIListLayout", {
+				FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6),
+				VerticalAlignment = Enum.VerticalAlignment.Center, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
+		})
 		local line = stroke("tabLine", 1, 1); line.Parent = btn
-		local ico = icon(btn, ic, 15.5, "sub", UDim2.new(0, 12.5, 0.5, 0), Vector2.new(0, 0.5))
+		local ico = icon(btn, ic, 15, "sub")
+		ico.LayoutOrder = 1
 		local lbl = T{
-			p = btn, t = name, f = sans(W_.Medium), s = 14.2, c = "sub",
-			pos = UDim2.fromOffset(33.5, 0), sz = UDim2.new(1, -40, 1, 0),
+			p = btn, t = name, f = sans(W_.Medium), s = 13.5, c = "sub",
+			sz = UDim2.new(0, 0, 1, 0),
 		}
-		lbl.TextTruncate = Enum.TextTruncate.AtEnd
+		lbl.LayoutOrder = 2
+		lbl.AutomaticSize = Enum.AutomaticSize.X
+		lbl.TextTruncate = Enum.TextTruncate.None
 		Tabs[name] = {btn = btn, lbl = lbl, ico = ico, line = line, idx = #TabOrder + 1}
 		table.insert(TabOrder, name)
 
@@ -2146,8 +2249,8 @@ function Library:CreateWindow(opts)
 		for _, d in ipairs(Gui:GetDescendants()) do
 			applyLanguageToObj(d)
 		end
-		layoutTabs()
 		for _, fn in ipairs(langCallbacks) do pcall(fn, lang) end
+		layoutTabs()
 	end
 	local function setLanguage(code)
 		local target = (code == "th" or code == "TH" or code == "Thai") and "th" or "en"
@@ -2730,14 +2833,14 @@ function Library:CreateWindow(opts)
 		if type(data.flags) ~= "table" then return false, "Share code has no flags" end
 		local count = 0
 		for k, v in pairs(data.flags) do
-			if flags[k] and pcall(flags[k].set, v) then count += 1 end
+			if flags[k] and pcall(flags[k].set, jsonRestore(v)) then count += 1 end
 		end
 		if data.theme and THEMES[data.theme] then setTheme(data.theme) end
 		if data.extra ~= nil and type(importFn) == "function" then pcall(importFn, data.extra) end
 		return true, count
 	end
 
-	Window.SaveConfig = function(_, name) return cfgSave(name) end
+	Window.SaveConfig = function(_, name, desc) return cfgSave(name, desc) end
 	Window.LoadConfig = function(_, name) return cfgLoad(name) end
 	Window.DeleteConfig = function(_, name) return cfgDelete(name) end
 	Window.ListConfigs = function(_) return listConfigs() end
@@ -2866,6 +2969,7 @@ function Library:CreateWindow(opts)
 	function Window:GetAutoHide() return autoHideOnRun end
 	function Window:IsAuthorized() return true end
 	function Window:CopyText(str) return Library.CopyText(str) end
+	function Window:LayoutTabs() layoutTabs() end
 	function Window:SetKeyExpiresIn(sec)
 		local v = tonumber(sec)
 		if not v or v ~= v then return end
@@ -3014,7 +3118,7 @@ function Library:CreateWindow(opts)
 		if unloaded or not Gui.Parent then return end
 		applyTextScaleAll()
 		if lang == "th" then applyLanguageAll() end
-		runAutoLoad()
+		if opts.AutoLoad ~= false then runAutoLoad() end
 		if autoHideOnRun then
 			tryAutoHideYellow()
 		end
@@ -4134,7 +4238,7 @@ function Library:CreateWindow(opts)
 		local page = addTab(sName, sOpts.Icon or "settings")
 		if Tabs[sName] and Tabs[sName].btn then
 			Tabs[sName].btn.LayoutOrder = 9999
-			task.defer(function() if ActivePill and ActivePill.Parent then moveActivePill(true) end end)
+			task.defer(function() paintTabs(true) end)
 		end
 		local sc = page.Scroller
 
@@ -4618,9 +4722,15 @@ function Library:CreateWindow(opts)
 
 		-- RIGHT 3: Utilities (Anti-AFK, Auto-rejoin, FPS Boost, Rejoin, Server Hop, Copy IDs)
 		local utilBody = makeSecS(rightCol, 3, "shield", "Utilities")
-		mkToggleRow(utilBody, 1, "Anti-AFK", opts.AntiAfk ~= false, function(v) setAntiAfk(v) end)
-		mkToggleRow(utilBody, 2, "Auto-Rejoin", false, function(v) setAutoRejoin(v) end)
-		mkToggleRow(utilBody, 3, "FPS Boost", false, function(v) setFpsBoost(v) end)
+		local initAntiAfk = (State.antiAfk ~= nil) and State.antiAfk or (opts.AntiAfk ~= false)
+		local initAutoRj = (State.autoRejoin == true)
+		local initFpsBoost = (State.fpsBoost == true)
+		if initAntiAfk then task.defer(function() setAntiAfk(true) end) end
+		if initAutoRj then task.defer(function() setAutoRejoin(true) end) end
+		if initFpsBoost then task.defer(function() setFpsBoost(true) end) end
+		mkToggleRow(utilBody, 1, "Anti-AFK", initAntiAfk, function(v) State.antiAfk = v; saveState(); setAntiAfk(v) end)
+		mkToggleRow(utilBody, 2, "Auto-Rejoin", initAutoRj, function(v) State.autoRejoin = v; saveState(); setAutoRejoin(v) end)
+		mkToggleRow(utilBody, 3, "FPS Boost", initFpsBoost, function(v) State.fpsBoost = v; saveState(); setFpsBoost(v) end)
 		local srvRow = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = utilBody}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}),
 		})
