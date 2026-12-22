@@ -314,9 +314,14 @@ function Library:CreateWindow(opts)
 	local old = getParent():FindFirstChild(GUI_NAME)
 	if old then old:Destroy() end
 
-	-- Persistent state file (ZenithLite_<Name>_state.json)
-	local STATE_FILE = "ZenithLite_" .. CFG.Name .. "_state.json"
-	local CFG_FOLDER = opts.ConfigFolder or ("ZenithLite/" .. CFG.Name)
+	-- Persistent state file (ZenithLite_<Name>_state.json) — sanitize illegal filename chars (e.g. | : * ? " < >)
+	local SAFE_NAME = tostring(CFG.Name or "Zenith"):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+	if SAFE_NAME == "" then SAFE_NAME = "Zenith" end
+	local STATE_FILE = "ZenithLite_" .. SAFE_NAME .. "_state.json"
+	local AUTOLOAD_FILE = "ZenithLite_" .. SAFE_NAME .. "_autoload.json"
+	local rawCfgFolder = opts.ConfigFolder or ("ZenithLite/" .. SAFE_NAME)
+	local CFG_FOLDER = tostring(rawCfgFolder):gsub('[:*?"<>|%c]+', "_"):gsub("\\", "/"):gsub("/+", "/"):gsub("/$", "")
+	if CFG_FOLDER == "" then CFG_FOLDER = "ZenithLite/" .. SAFE_NAME end
 	local fsOK = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
 	local State = {}
 	if opts.PersistState ~= false and fsOK then
@@ -327,8 +332,35 @@ function Library:CreateWindow(opts)
 			end
 		end)
 	end
+	-- Always restore config profile / auto-load metadata even when PersistState = false
+	if fsOK then
+		pcall(function()
+			if isfile(AUTOLOAD_FILE) then
+				local a = HttpService:JSONDecode(readfile(AUTOLOAD_FILE))
+				if type(a) == "table" then
+					if a.autoload ~= nil then State.autoload = (a.autoload == true) end
+					if type(a.autoloadFile) == "string" and a.autoloadFile ~= "" then State.autoloadFile = a.autoloadFile end
+					if type(a.knownConfigs) == "table" then State.knownConfigs = a.knownConfigs end
+					if type(a.activeConfig) == "string" and a.activeConfig ~= "" then State.activeConfig = a.activeConfig end
+					if a.language == "th" or a.language == "en" then State.language = a.language end
+					if type(a.autoHideOnRun) == "boolean" then State.autoHideOnRun = a.autoHideOnRun end
+				end
+			end
+		end)
+	end
 	local function saveState()
-		if opts.PersistState == false or not fsOK then return end
+		if not fsOK then return end
+		pcall(function()
+			writefile(AUTOLOAD_FILE, HttpService:JSONEncode({
+				autoload = State.autoload == true,
+				autoloadFile = State.autoloadFile,
+				knownConfigs = type(State.knownConfigs) == "table" and State.knownConfigs or {},
+				activeConfig = State.activeConfig,
+				language = State.language,
+				autoHideOnRun = State.autoHideOnRun,
+			}))
+		end)
+		if opts.PersistState == false then return end
 		pcall(function() writefile(STATE_FILE, HttpService:JSONEncode(State)) end)
 	end
 	-- Always prefer the player's explicitly saved Settings over script defaults
@@ -1984,17 +2016,25 @@ function Library:CreateWindow(opts)
 	local I18N_TH = {
 		["Home"] = "หน้าหลัก",
 		["Settings"] = "ตั้งค่า",
+		["Players"] = "ผู้เล่น",
+		["Online roster in this server"] = "รายชื่อผู้เล่นในเซิร์ฟเวอร์นี้",
+		["No player selected"] = "ยังไม่ได้เลือกผู้เล่น",
+		["No other players in server"] = "ไม่มีผู้เล่นอื่นในเซิร์ฟเวอร์",
+		["Themes, interface style & configuration"] = "ธีม รูปแบบหน้าตา และการตั้งค่า",
 		["Search..."] = "ค้นหา...",
 		["Theme"] = "ธีม",
+		["Themes"] = "ธีม",
 		["Interface"] = "หน้าตา UI",
 		["Configuration"] = "การตั้งค่า",
 		["Utilities"] = "เครื่องมือ",
+		["Quick Actions"] = "คำสั่งด่วน",
 		["Top Style"] = "สไตล์ปุ่มบน",
 		["Show Tab Names"] = "แสดงชื่อแท็บ",
 		["Ambient Effects"] = "เอฟเฟกต์พื้นหลัง",
 		["Text Size"] = "ขนาดตัวอักษร",
 		["Language"] = "ภาษา",
 		["Auto Hide on Run"] = "ซ่อน UI อัตโนมัติ",
+		["Auto Hide (Yellow Button)"] = "ซ่อนอัตโนมัติ (ปุ่มเหลือง)",
 		["Profile"] = "โปรไฟล์",
 		["Auto Load Profile"] = "โหลดโปรไฟล์อัตโนมัติ",
 		["Save"] = "บันทึก",
@@ -2002,6 +2042,13 @@ function Library:CreateWindow(opts)
 		["Copy ZUI1 Code"] = "คัดลอกโค้ด",
 		["Delete Profile"] = "ลบโปรไฟล์",
 		["Ready to play"] = "พร้อมใช้งาน",
+		["Anti-AFK"] = "กันหลุด (Anti-AFK)",
+		["Auto-Rejoin"] = "เข้าเซิร์ฟใหม่อัตโนมัติ",
+		["FPS Boost"] = "เพิ่ม FPS",
+		["‹  Prev Tab"] = "‹  แท็บก่อนหน้า",
+		["Next Tab  ›"] = "แท็บถัดไป  ›",
+		["Test Notification"] = "ทดสอบแจ้งเตือน",
+		["Auto"] = "อัตโนมัติ",
 	}
 	local I18N_EN = {}
 	for en, th in pairs(I18N_TH) do I18N_EN[th] = en end
@@ -2033,7 +2080,10 @@ function Library:CreateWindow(opts)
 	Gui.DescendantAdded:Connect(function(d)
 		if isTextObj(d) then
 			task.defer(function()
-				if d.Parent then applyTextScaleTo(d) end
+				if d.Parent then
+					applyTextScaleTo(d)
+					applyLanguageToObj(d)
+				end
 			end)
 		end
 	end)
@@ -2408,31 +2458,80 @@ function Library:CreateWindow(opts)
 		end)
 	end
 
-	-- File Config Manager
+	-- File Config Manager (JSON-safe + sanitized paths for Windows/Android executors)
+	local function jsonSanitize(v, depth)
+		depth = depth or 0
+		if depth > 8 then return nil end
+		local tv = typeof and typeof(v) or type(v)
+		if tv == "boolean" or tv == "number" or tv == "string" then return v end
+		if tv == "Color3" then
+			return {__ztype = "Color3", r = v.R, g = v.G, b = v.B}
+		elseif tv == "EnumItem" then
+			return {__ztype = "EnumItem", enum = tostring(v.EnumType), name = v.Name}
+		elseif tv == "Vector2" then
+			return {__ztype = "Vector2", x = v.X, y = v.Y}
+		elseif tv == "Vector3" then
+			return {__ztype = "Vector3", x = v.X, y = v.Y, z = v.Z}
+		elseif tv == "table" then
+			local out = {}
+			for k, item in pairs(v) do
+				if type(k) == "string" or type(k) == "number" then
+					local sv = jsonSanitize(item, depth + 1)
+					if sv ~= nil then out[k] = sv end
+				end
+			end
+			return out
+		end
+		return nil
+	end
+	local function jsonRestore(v, depth)
+		depth = depth or 0
+		if depth > 8 or type(v) ~= "table" then return v end
+		if v.__ztype == "Color3" and type(v.r) == "number" then
+			return Color3.new(v.r, v.g or 0, v.b or 0)
+		elseif v.__ztype == "EnumItem" and type(v.enum) == "string" and type(v.name) == "string" then
+			local ok, e = pcall(function() return Enum[v.enum][v.name] end)
+			return ok and e or nil
+		elseif v.__ztype == "Vector2" and type(v.x) == "number" then
+			return Vector2.new(v.x, v.y or 0)
+		elseif v.__ztype == "Vector3" and type(v.x) == "number" then
+			return Vector3.new(v.x, v.y or 0, v.z or 0)
+		end
+		local out = {}
+		for k, item in pairs(v) do
+			out[k] = jsonRestore(item, depth + 1)
+		end
+		return out
+	end
 	local function ensureFolder(folderPath)
-		pcall(function()
-			if not (makefolder and isfolder) then return end
+		if type(makefolder) ~= "function" then return false end
+		local ok = pcall(function()
+			local norm = tostring(folderPath):gsub("\\", "/")
 			local acc = ""
-			for part in tostring(folderPath):gmatch("[^/\]+") do
+			for part in norm:gmatch("[^/]+") do
 				acc = (acc == "") and part or (acc .. "/" .. part)
-				if not isfolder(acc) then makefolder(acc) end
+				if type(isfolder) ~= "function" or not isfolder(acc) then
+					makefolder(acc)
+				end
 			end
 		end)
+		return ok
 	end
 	local function cfgPath(name)
-		local clean = tostring(name or "Default"):gsub('[/\:*?"<>|]', "_")
+		local clean = tostring(name or "Default"):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		if clean == "" then clean = "Default" end
 		return CFG_FOLDER .. "/" .. clean .. ".json"
 	end
 	local function listConfigs()
 		local out = {}
-		if not (fsOK and listfiles and isfolder) then return out end
+		if not (fsOK and type(listfiles) == "function") then return out end
 		pcall(function()
-			if isfolder(CFG_FOLDER) then
-				for _, f in ipairs(listfiles(CFG_FOLDER)) do
-					local nm = tostring(f):match("([^/\]+)$")
-					if nm and nm:sub(-5):lower() == ".json" then
-						table.insert(out, nm:sub(1, #nm - 5))
-					end
+			if type(isfolder) == "function" and not isfolder(CFG_FOLDER) then return end
+			for _, f in ipairs(listfiles(CFG_FOLDER)) do
+				local norm = tostring(f):gsub("\\", "/")
+				local nm = norm:match("([^/]+)$")
+				if nm and nm:sub(-5):lower() == ".json" then
+					table.insert(out, nm:sub(1, #nm - 5))
 				end
 			end
 		end)
@@ -2449,7 +2548,14 @@ function Library:CreateWindow(opts)
 	end
 	local function cfgSave(name, desc)
 		if not fsOK then return false, "Executor has no file API" end
-		local data = Window:GetAllFlags()
+		local cleanName = tostring(name or ""):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		if cleanName == "" then return false, "Invalid file name" end
+		local rawFlags = Window:GetAllFlags()
+		local data = {}
+		for k, v in pairs(rawFlags) do
+			local sv = jsonSanitize(v)
+			if sv ~= nil then data[tostring(k)] = sv end
+		end
 		local cleanDesc = tostring(desc or ""):gsub("^%s+", ""):gsub("%s+$", "")
 		data.__meta = {
 			theme = ThemeName,
@@ -2463,18 +2569,31 @@ function Library:CreateWindow(opts)
 			description = cleanDesc,
 		}
 		local ok, json = pcall(function() return HttpService:JSONEncode(data) end)
-		if not ok then return false, "JSON encode failed" end
+		if not ok then return false, "JSON encode failed: " .. tostring(json) end
 		ensureFolder(CFG_FOLDER)
-		local wok = pcall(writefile, cfgPath(name), json)
-		if wok then
-			State.activeConfig = name
-			saveState()
+		local path = cfgPath(cleanName)
+		local wok, werr = pcall(writefile, path, json)
+		if not wok then
+			-- Fallback: retry with flat filename if nested folder fails on this executor
+			local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cleanName .. ".json"
+			wok, werr = pcall(writefile, flatPath, json)
+			if not wok then return false, tostring(werr or "writefile failed") end
 		end
-		return wok
+		State.activeConfig = cleanName
+		if type(State.knownConfigs) ~= "table" then State.knownConfigs = {} end
+		State.knownConfigs[cleanName] = true
+		saveState()
+		return true
 	end
 	local function cfgLoad(name)
-		if not (fsOK and isfile(cfgPath(name))) then return false, "Config not found" end
-		local ok, data = pcall(function() return HttpService:JSONDecode(readfile(cfgPath(name))) end)
+		if not fsOK then return false, "Executor has no file API" end
+		local cleanName = tostring(name or ""):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		local path = cfgPath(cleanName)
+		if not isfile(path) then
+			local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cleanName .. ".json"
+			if isfile(flatPath) then path = flatPath else return false, "Config not found" end
+		end
+		local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
 		if not ok or type(data) ~= "table" then return false, "Corrupted JSON" end
 		if type(data.__meta) == "table" then
 			if data.__meta.theme and THEMES[data.__meta.theme] then setTheme(data.__meta.theme) end
@@ -2493,21 +2612,29 @@ function Library:CreateWindow(opts)
 		table.clear(pendingLoadedFlags)
 		for k, v in pairs(data) do
 			if k ~= "__meta" then
+				local rv = jsonRestore(v)
 				if flags[k] then
-					pcall(flags[k].set, v)
+					pcall(flags[k].set, rv)
 				else
-					pendingLoadedFlags[k] = v
+					pendingLoadedFlags[k] = rv
 				end
 			end
 		end
-		State.activeConfig = name
+		State.activeConfig = cleanName
 		saveState()
 		return true
 	end
 	local function cfgDelete(name)
-		if not (fsOK and delfile and isfile(cfgPath(name))) then return false end
-		local ok = pcall(delfile, cfgPath(name))
-		if ok and State.autoloadFile == name then State.autoloadFile = nil; saveState() end
+		if not (fsOK and type(delfile) == "function") then return false end
+		local cleanName = tostring(name or ""):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		local path = cfgPath(cleanName)
+		local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cleanName .. ".json"
+		local ok = false
+		if isfile(path) then ok = pcall(delfile, path) end
+		if isfile(flatPath) then local ok2 = pcall(delfile, flatPath); ok = ok or ok2 end
+		if type(State.knownConfigs) == "table" then State.knownConfigs[cleanName] = nil end
+		if State.autoloadFile == cleanName then State.autoloadFile = nil; State.autoload = false end
+		saveState()
 		return ok
 	end
 	local function exportCode(extraFn)
@@ -2535,7 +2662,7 @@ function Library:CreateWindow(opts)
 	Window.LoadConfig = function(_, name) return cfgLoad(name) end
 	Window.DeleteConfig = function(_, name) return cfgDelete(name) end
 	Window.ListConfigs = function(_) return listConfigs() end
-	Window.SetAutoload = function(_, name) State.autoloadFile = (type(name) == "string" and name ~= "") and name or nil; saveState() end
+	Window.SetAutoload = function(_, name) local nm = (type(name) == "string" and name ~= "") and name or nil; State.autoloadFile = nm; State.autoload = (nm ~= nil); saveState() end
 	Window.GetAutoload = function(_) return State.autoloadFile end
 	Window.ExportCode = function(_, extraFn) return exportCode(extraFn) end
 	Window.ImportCode = function(_, code, importFn) return importCode(code, importFn) end
@@ -2780,7 +2907,8 @@ function Library:CreateWindow(opts)
 	local function runAutoLoad()
 		if State.autoload == false then return false end
 		local target = (type(State.autoloadFile) == "string" and State.autoloadFile ~= "") and State.autoloadFile or nil
-		if not target or not fsOK or not isfile(cfgPath(target)) then return false end
+		local alClean = tostring(target or ""):gsub('[/\\:*?"<>|%c]+', "_"):gsub("^%s+", ""):gsub("%s+$", "")
+		if not target or alClean == "" or not fsOK or not (isfile(cfgPath(alClean)) or isfile("ZenithLite_" .. SAFE_NAME .. "_" .. alClean .. ".json")) then return false end
 		if cfgLoad(target) then
 			if not autoLoadNotified then
 				autoLoadNotified = true
@@ -2801,7 +2929,7 @@ function Library:CreateWindow(opts)
 		applyTextScaleAll()
 		if lang == "th" then applyLanguageAll() end
 		runAutoLoad()
-		if not CFG.Loading then
+		if autoHideOnRun then
 			tryAutoHideYellow()
 		end
 	end)
@@ -3629,24 +3757,7 @@ function Library:CreateWindow(opts)
 
 		hairline(rBody, 2)
 
-		-- 2. Single Dropdown (opens the unified modal Option Picker — NO inline cycling!)
-		local ddRow = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Parent = rBody})
-		T{p = ddRow, t = "Dropdown", f = sans(W_.Medium), s = 11.5, c = "text", sz = UDim2.new(1, -130, 1, 0)}
-		local ddBtn = new("TextButton", {
-			Size = UDim2.fromOffset(118, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-			BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.66, Text = "",
-			AutoButtonColor = false, BorderSizePixel = 0, Parent = ddRow,
-		}, {round(7), stroke("line", 1, C.lineTr)})
-		local ddSc = new("UIScale", {Parent = ddBtn})
-		ddBtn.MouseButton1Down:Connect(function() tween(ddSc, 0.08, {Scale = 0.95}) end)
-		ddBtn.MouseButton1Up:Connect(function() tweenE(ddSc, 0.22, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
-		ddBtn.MouseLeave:Connect(function() tweenE(ddSc, 0.18, {Scale = 1}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out) end)
-		local ddLbl = T{p = ddBtn, t = "Balanced", f = sans(W_.Medium), s = 11, c = "text", pos = UDim2.fromOffset(10, 0), sz = UDim2.new(1, -28, 1, 0)}
-		icon(ddBtn, "chevron-down", 12, "sub", UDim2.new(1, -8, 0.5, 0), Vector2.new(1, 0.5))
-
-		hairline(rBody, 4)
-
-		-- 3 & 4. Roomy 520x340 Design 05 Visual Card Grid Modal Pickers (Single + Multi)
+		-- 2. Unified Primary Picker: Obsidian Glass Cards Modal (ONLY picker style — supports Single & Multi)
 		local pickerItems = {
 			{name = "Balanced", desc = "Smooth everyday preset", ic = "sliders-horizontal"},
 			{name = "Fast", desc = "Snappy high-speed response", ic = "zap"},
@@ -3659,127 +3770,119 @@ function Library:CreateWindow(opts)
 		}
 		local singleVal = "Balanced"
 		local multiSet = {Classic = true, Balanced = true}
-
 		local function countMulti()
 			local c = 0; for _ in pairs(multiSet) do c += 1 end; return c
 		end
+		local pickerMode = "multi"
 
-		local pickerMode = "multi" -- unified single design supports both "single" and "multi"
-		local upRow = new("Frame", {LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Parent = rBody})
-		T{p = upRow, t = "Option Picker", f = sans(W_.Medium), s = 11.8, c = "text", sz = UDim2.new(1, -148, 1, 0)}
+		local upRow = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 38), BackgroundTransparency = 1, Parent = rBody})
+		T{p = upRow, t = "Option Picker", f = sans(W_.Medium), s = 11.5, c = "text", sz = UDim2.new(1, -148, 1, 0)}
 		local mpBtn = new("TextButton", {
 			Size = UDim2.fromOffset(138, 28), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
-			Bg = "row", Tr = "rowTr", Text = "Select (" .. tostring(countMulti()) .. ")", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "text",
+			Bg = "row", Tr = "rowTr", Text = tostring(countMulti()) .. " Selected", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "text",
 			AutoButtonColor = false, BorderSizePixel = 0, Parent = upRow,
-		}, {round(7), stroke("line", 1, C.lineTr)})
-		local spBtn = mpBtn -- alias so unified modal updates the single button cleanly
+		}, {round(8), stroke("line", 1, C.lineTr)})
 
 		local function openCardModal(isMulti)
-			local surfTop = C.winA:Lerp(Color3.new(1, 1, 1), 0.055)
-			local surfBot = C.winB:Lerp(Color3.new(1, 1, 1), 0.032)
+			pickerMode = isMulti and "multi" or "single"
+			local surfTop = C.winA:Lerp(Color3.fromRGB(22, 25, 32), 0.55)
+			local surfBot = C.winB:Lerp(Color3.fromRGB(12, 14, 19), 0.72)
 			local overlay = new("Frame", {
-				Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.52,
+				Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.45,
 				ZIndex = 180, Parent = Inner,
 			}, {round(L.R_WIN)})
 			local modal = new("Frame", {
-				Size = UDim2.fromOffset(520, 348), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromOffset(548, 352), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
 				BackgroundColor3 = surfTop, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 185, Parent = overlay,
 			}, {
-				round(14), stroke(C.accent, 1, 0.72),
+				round(16), stroke(Color3.new(1, 1, 1), 1, 0.88),
 				new("UIGradient", {Rotation = 90, Color = ColorSequence.new(surfTop, surfBot)}),
 			})
-			-- Subtle top accent sheen matching active theme
-			new("Frame", {
-				Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = C.accent, BackgroundTransparency = 0.45,
-				BorderSizePixel = 0, ZIndex = 186, Parent = modal,
-			}, {
-				new("UIGradient", {Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1),
-					NumberSequenceKeypoint.new(0.5, 0),
-					NumberSequenceKeypoint.new(1, 1),
-				})}),
-			})
-			local msc = new("UIScale", {Scale = 0.92, Parent = modal})
+			local msc = new("UIScale", {Scale = 0.94, Parent = modal})
 			local doneBtnRef = nil
-			tweenE(msc, 0.24, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-
-			-- Header (clean & uncrowded, count moved directly onto Done button)
-			T{p = modal, t = isMulti and "Select Options" or "Choose Option", f = sans(W_.Bold), s = 14.5, c = "text", pos = UDim2.fromOffset(18, 14), sz = UDim2.fromOffset(220, 22)}.ZIndex = 186
-			local countBadge = T{p = modal, t = "", f = mono(W_.SemiBold), s = 10, c = "mute", xa = Enum.TextXAlignment.Right, pos = UDim2.new(1, -162, 0, 17), ap = Vector2.new(1, 0), sz = UDim2.fromOffset(10, 18)}
-			countBadge.Visible = false
+			tweenE(msc, 0.22, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 			local function closeModal()
-				tweenE(msc, 0.14, {Scale = 0.92}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+				tweenE(msc, 0.14, {Scale = 0.94}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 				tween(overlay, 0.14, {BackgroundTransparency = 1})
 				task.delay(0.15, function() if overlay.Parent then overlay:Destroy() end end)
 			end
-			local closeX = new("TextButton", {
-				Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 12),
-				Bg = "row", Tr = "rowTr", Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = modal,
-			}, {round(7), stroke("line", 1, C.lineTr)})
-			icon(closeX, "x", 13, "sub", UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 188
-			closeX.MouseButton1Click:Connect(closeModal)
-			countBadge.Position = UDim2.new(1, -162, 0, 17)
-			-- Unified Single/Multi mode switch inside the single modal header
+
+			-- Header: Title + Mode Pill + Single/Multi Switch + Close X
+			local titleLbl = T{p = modal, t = isMulti and "Select Options" or "Choose Option", f = sans(W_.Bold), s = 14.5, c = "text", pos = UDim2.fromOffset(18, 13), sz = UDim2.fromOffset(156, 22)}
+			titleLbl.ZIndex = 186
+
 			local mSeg = new("Frame", {
-				Size = UDim2.fromOffset(108, 24), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -48, 0, 13),
-				BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62, BorderSizePixel = 0, ZIndex = 187, Parent = modal,
+				Size = UDim2.fromOffset(112, 24), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -52, 0, 12),
+				BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 187, Parent = modal,
 			}, {round(7), stroke("line", 1, C.lineTr)})
-			local segS = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = C.accent, BackgroundTransparency = isMulti and 1 or 0.82, Text = "Single", FontFace = sans(W_.SemiBold), TextSize = 9.5, TextColor3 = isMulti and C.sub or C.accent, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 188, Parent = mSeg}, {round(5)})
-			local segM = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.new(0.5, 0, 0, 2), BackgroundColor3 = C.accent, BackgroundTransparency = isMulti and 0.82 or 1, Text = "Multi", FontFace = sans(W_.SemiBold), TextSize = 9.5, TextColor3 = isMulti and C.accent or C.sub, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 188, Parent = mSeg}, {round(5)})
+			local segS = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = C.accent, BackgroundTransparency = isMulti and 1 or 0.84, Text = "Single", FontFace = sans(W_.SemiBold), TextSize = 9.5, TextColor3 = isMulti and C.sub or C.accent, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 188, Parent = mSeg}, {round(5)})
+			local segM = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.new(0.5, 0, 0, 2), BackgroundColor3 = C.accent, BackgroundTransparency = isMulti and 0.84 or 1, Text = "Multi", FontFace = sans(W_.SemiBold), TextSize = 9.5, TextColor3 = isMulti and C.accent or C.sub, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 188, Parent = mSeg}, {round(5)})
 			segS.MouseButton1Click:Connect(function() overlay:Destroy(); openCardModal(false) end)
 			segM.MouseButton1Click:Connect(function() overlay:Destroy(); openCardModal(true) end)
 
-			-- Search bar (lighter glass, matched to active theme)
-			local searchBox = new("TextBox", {
-				Size = UDim2.new(1, -36, 0, 34), Position = UDim2.fromOffset(18, 48),
-				BackgroundColor3 = surfTop:Lerp(Color3.new(1, 1, 1), 0.06), BackgroundTransparency = 0.12, Text = "", PlaceholderText = "Search options...",
-				FontFace = sans(W_.Regular), TextSize = 12, TextColor3 = C.text, PlaceholderColor3 = C.sub,
-				ClearTextOnFocus = false, BorderSizePixel = 0, ZIndex = 186, Parent = modal,
-			}, {round(9), stroke(C.accent, 1, 0.80), new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12)})})
+			local closeX = new("TextButton", {
+				Size = UDim2.fromOffset(28, 28), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 10),
+				Bg = "row", Tr = "rowTr", Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = modal,
+			}, {round(8), stroke("line", 1, C.lineTr)})
+			icon(closeX, "x", 13, "sub", UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 188
+			closeX.MouseButton1Click:Connect(closeModal)
 
-			-- Spacious scrollable 2-column card grid WITH breathing padding so corners never clip!
+			new("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromOffset(0, 48), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.93, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
+
+			-- Search Box with Left Search Icon
+			local searchWrap = new("Frame", {
+				Size = UDim2.new(1, -36, 0, 36), Position = UDim2.fromOffset(18, 60),
+				BackgroundColor3 = rgb(7, 9, 13), BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 186, Parent = modal,
+			}, {round(10), stroke(Color3.new(1, 1, 1), 1, 0.90)})
+			icon(searchWrap, "search", 13, "mute", UDim2.new(0, 12, 0.5, 0), Vector2.new(0, 0.5)).ZIndex = 187
+			local searchBox = new("TextBox", {
+				Size = UDim2.new(1, -38, 1, 0), Position = UDim2.fromOffset(32, 0),
+				BackgroundTransparency = 1, Text = "", PlaceholderText = "Search options...",
+				FontFace = sans(W_.Regular), TextSize = 12, TextColor3 = C.text, PlaceholderColor3 = C.mute,
+				TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, BorderSizePixel = 0, ZIndex = 187, Parent = searchWrap,
+			})
+
+			-- 2-Column 58px Obsidian Glass Card Grid
 			local gridScroll = new("ScrollingFrame", {
-				Size = UDim2.new(1, -30, 0, 196), Position = UDim2.fromOffset(15, 92),
+				Size = UDim2.new(1, -30, 0, 188), Position = UDim2.fromOffset(15, 106),
 				BackgroundTransparency = 1, BorderSizePixel = 0,
 				CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-				ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent, ScrollBarImageTransparency = 0.65,
+				ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent, ScrollBarImageTransparency = 0.72,
 				ZIndex = 186, Parent = modal,
 			}, {
-				new("UIPadding", {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 8)}),
-				new("UIGridLayout", {CellSize = UDim2.new(0.5, -5, 0, 54), CellPadding = UDim2.fromOffset(10, 8), SortOrder = Enum.SortOrder.LayoutOrder}),
+				new("UIPadding", {PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 7)}),
+				new("UIGridLayout", {CellSize = UDim2.new(0.5, -5, 0, 58), CellPadding = UDim2.fromOffset(10, 9), SortOrder = Enum.SortOrder.LayoutOrder}),
 			})
 
 			local function renderGrid(q)
 				for _, ch in ipairs(gridScroll:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
 				local ql = (q or ""):lower()
-				countBadge.Text = ""
 				for idx, it in ipairs(pickerItems) do
 					if ql == "" or it.name:lower():find(ql, 1, true) or it.desc:lower():find(ql, 1, true) then
 						local on = isMulti and (multiSet[it.name] == true) or (singleVal == it.name)
 						local cBtn = new("TextButton", {
-							LayoutOrder = idx, BackgroundColor3 = on and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = on and 0.86 or 0.935,
+							LayoutOrder = idx, BackgroundColor3 = on and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = on and 0.90 or 0.965,
 							Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = gridScroll,
-						}, {round(10), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.42 or 0.86)})
+						}, {round(11), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.52 or 0.91)})
 
 						local ib = new("Frame", {
-							Size = UDim2.fromOffset(32, 32), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0),
-							BackgroundColor3 = on and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = on and 0.84 or 0.94,
+							Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 11, 0.5, 0),
+							BackgroundColor3 = on and rgb(10, 12, 16) or Color3.new(1, 1, 1), BackgroundTransparency = on and 0.25 or 0.955,
 							BorderSizePixel = 0, ZIndex = 188, Parent = cBtn,
-						}, {round(8)})
+						}, {round(8), stroke(Color3.new(1, 1, 1), 1, on and 0.80 or 0.92)})
 						icon(ib, it.ic, 15, on and "accent" or "sub", UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 189
 
-						T{p = cBtn, t = it.name, f = sans(W_.SemiBold), s = 12.2, c = "text", pos = UDim2.fromOffset(50, 12), sz = UDim2.new(1, -82, 0, 18)}.ZIndex = 188
-						T{p = cBtn, t = it.desc, f = sans(W_.Regular), s = 10, c = "mute", pos = UDim2.fromOffset(50, 31), sz = UDim2.new(1, -82, 0, 16)}.ZIndex = 188
+						T{p = cBtn, t = it.name, f = sans(W_.SemiBold), s = 12, c = "text", pos = UDim2.fromOffset(54, 12), sz = UDim2.new(1, -86, 0, 18)}.ZIndex = 188
+						T{p = cBtn, t = it.desc, f = sans(W_.Regular), s = 10, c = "mute", pos = UDim2.fromOffset(54, 31), sz = UDim2.new(1, -86, 0, 15)}.ZIndex = 188
 
-						-- Right indicator: circle (Single) vs rounded square (Multi)
 						local ind = new("Frame", {
 							Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
-							BackgroundColor3 = on and C.accent or Color3.new(1, 1, 1), BackgroundTransparency = on and 0 or 0.95,
+							BackgroundColor3 = on and C.accent or rgb(8, 10, 14), BackgroundTransparency = on and 0 or 0.45,
 							BorderSizePixel = 0, ZIndex = 188, Parent = cBtn,
-						}, {round(isMulti and 5 or "full"), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.2 or 0.80)})
+						}, {round(isMulti and 5 or "full"), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.1 or 0.80)})
 						if on then
-							icon(ind, "check", 11, rgb(12, 14, 18), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 189
+							icon(ind, "check", 11, C.accentFg, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 189
 						end
 
 						local cSc = new("UIScale", {Parent = cBtn})
@@ -3789,13 +3892,14 @@ function Library:CreateWindow(opts)
 						cBtn.MouseButton1Click:Connect(function()
 							if isMulti then
 								multiSet[it.name] = not multiSet[it.name] or nil
+								renderGrid(searchBox.Text)
+								if doneBtnRef then doneBtnRef.Text = "Done (" .. tostring(countMulti()) .. ")" end
 							else
 								singleVal = it.name
-								ddLbl.Text = singleVal
-								spBtn.Text = singleVal
+								mpBtn.Text = singleVal
+								notify{Title = "Option Picker", Content = "Selected: " .. singleVal, Type = "success", Duration = 2.2}
+								closeModal()
 							end
-							renderGrid(searchBox.Text)
-							if isMulti and doneBtnRef then doneBtnRef.Text = "Done (" .. tostring(countMulti()) .. ")" end
 						end)
 					end
 				end
@@ -3803,35 +3907,33 @@ function Library:CreateWindow(opts)
 			renderGrid("")
 			searchBox:GetPropertyChangedSignal("Text"):Connect(function() renderGrid(searchBox.Text) end)
 
-			-- Footer buttons
-			new("Frame", {Size = UDim2.new(1, -36, 0, 1), Position = UDim2.fromOffset(18, 294), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.90, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
-			local foot = new("Frame", {Size = UDim2.new(1, -36, 0, 32), Position = UDim2.fromOffset(18, 304), BackgroundTransparency = 1, ZIndex = 186, Parent = modal})
+			-- Footer
+			new("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromOffset(0, 300), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.93, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
+			local foot = new("Frame", {Size = UDim2.new(1, -36, 0, 32), Position = UDim2.fromOffset(18, 310), BackgroundTransparency = 1, ZIndex = 186, Parent = modal})
 			if isMulti then
-				local allB = new("TextButton", {Size = UDim2.fromOffset(82, 30), Bg = "row", Tr = "rowTr", Text = "Select All", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "sub", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = foot}, {round(7), stroke("line", 1, C.lineTr)})
+				local allB = new("TextButton", {Size = UDim2.fromOffset(86, 30), Bg = "row", Tr = "rowTr", Text = "Select All", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = foot}, {round(8), stroke("line", 1, C.lineTr)})
 				allB.MouseButton1Click:Connect(function() for _, it in ipairs(pickerItems) do multiSet[it.name] = true end; renderGrid(searchBox.Text); if doneBtnRef then doneBtnRef.Text = "Done (" .. tostring(countMulti()) .. ")" end end)
-				local clrB = new("TextButton", {Size = UDim2.fromOffset(76, 30), Position = UDim2.fromOffset(90, 0), Bg = "row", Tr = "rowTr", Text = "Clear All", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "sub", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = foot}, {round(7), stroke("line", 1, C.lineTr)})
+				local clrB = new("TextButton", {Size = UDim2.fromOffset(78, 30), Position = UDim2.fromOffset(92, 0), BackgroundTransparency = 1, Text = "Clear All", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "sub", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = foot})
 				clrB.MouseButton1Click:Connect(function() multiSet = {}; renderGrid(searchBox.Text); if doneBtnRef then doneBtnRef.Text = "Done (0)" end end)
 			end
 			local doneB = new("TextButton", {
-				Size = UDim2.fromOffset(96, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+				Size = UDim2.fromOffset(102, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
 				BackgroundColor3 = C.accent, Text = isMulti and ("Done (" .. tostring(countMulti()) .. ")") or "Done", FontFace = sans(W_.Bold), TextSize = 11.2,
 				TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = foot,
-			}, {round(7)})
+			}, {round(8)})
 			doneBtnRef = doneB
 			doneB.MouseButton1Click:Connect(function()
 				if isMulti then
 					local c = countMulti()
 					mpBtn.Text = tostring(c) .. " Selected"
-					notify{Title = "Multi Picker", Content = "Selected " .. tostring(c) .. " items", Type = "success", Duration = 2.2}
+					notify{Title = "Option Picker", Content = "Selected " .. tostring(c) .. " items", Type = "success", Duration = 2.2}
 				else
-					ddLbl.Text = singleVal
-					spBtn.Text = singleVal
-					notify{Title = "Dropdown", Content = "Selected: " .. singleVal, Type = "success", Duration = 2.2}
+					mpBtn.Text = singleVal
+					notify{Title = "Option Picker", Content = "Selected: " .. singleVal, Type = "success", Duration = 2.2}
 				end
 				closeModal()
 			end)
 		end
-		ddBtn.MouseButton1Click:Connect(function() openCardModal(false) end)
 		mpBtn.MouseButton1Click:Connect(function() openCardModal(pickerMode == "multi") end)
 
 		return page
@@ -4045,7 +4147,7 @@ function Library:CreateWindow(opts)
 		end)
 		table.insert(autoHideSyncFns, setAutoHideVisual)
 
-		-- RIGHT 1: Simple Config Manager (matched 1:1 to approved prototype)
+		-- RIGHT 1: Ultra-Simple Config Manager (Create / Select / Save / Delete / Delete All — Auto-Load built in)
 		local cfgBody = makeSecS(rightCol, 1, "book-open", "Configuration")
 		local function cleanCfgName(raw)
 			local s = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -4067,21 +4169,32 @@ function Library:CreateWindow(opts)
 					for _, nm in ipairs(list) do addP(nm) end
 				end
 			end
-			if State.autoloadFile and State.autoloadFile ~= "" and fsOK and isfile(cfgPath(State.autoloadFile)) then
-				addP(State.autoloadFile)
+			if fsOK and type(State.knownConfigs) == "table" then
+				for nm, _ in pairs(State.knownConfigs) do
+					local cn = cleanCfgName(nm)
+					local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cn .. ".json"
+					if isfile(cfgPath(cn)) or isfile(flatPath) then addP(cn) end
+				end
 			end
+			if State.autoloadFile and State.autoloadFile ~= "" and fsOK then
+				local cn = cleanCfgName(State.autoloadFile)
+				local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cn .. ".json"
+				if isfile(cfgPath(cn)) or isfile(flatPath) then addP(cn) end
+			end
+			table.sort(out)
 			return out
 		end
 		local profiles = collectProfiles()
-		local activeProfile = (State.autoload == true and State.autoloadFile and isfile and fsOK and isfile(cfgPath(State.autoloadFile))) and State.autoloadFile or nil
-		local confirmDelAll = false
+		local activeProfile = (State.autoloadFile and State.autoloadFile ~= "" and fsOK and (isfile(cfgPath(State.autoloadFile)) or isfile("ZenithLite_" .. SAFE_NAME .. "_" .. cleanCfgName(State.autoloadFile) .. ".json"))) and cleanCfgName(State.autoloadFile) or nil
 		local confirmDelOne = false
+		local confirmDelAll = false
 
-		-- Row 1: Name input + Create File button
+
+		-- Row 1: Name input + separate Create button
 		local createRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody})
 		local nameBox = new("TextBox", {
 			Size = UDim2.new(1, -86, 1, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.58,
-			Text = "", PlaceholderText = (lang == "th") and "พิมพ์ชื่อไฟล์ เช่น หลัก, ฟาร์ม..." or "New file name...",
+			Text = "", PlaceholderText = (lang == "th") and "ชื่อไฟล์..." or "File name...",
 			ClearTextOnFocus = false, FontFace = sans(W_.Medium), TextSize = 10.6, Tx = "text",
 			TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = createRow,
 		}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})})
@@ -4089,29 +4202,14 @@ function Library:CreateWindow(opts)
 		local createB = new("TextButton", {
 			Size = UDim2.fromOffset(78, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
 			BackgroundColor3 = C.accent, Text = (lang == "th") and "+ สร้างไฟล์" or "+ Create",
-			FontFace = sans(W_.Bold), TextSize = 10.5, TextColor3 = C.accentFg,
+			FontFace = sans(W_.Bold), TextSize = 10.6, TextColor3 = C.accentFg,
 			AutoButtonColor = false, BorderSizePixel = 0, Parent = createRow,
 		}, {round(7)})
 		mkBounce(createB)
 
-		-- Row 2: Auto-Load status banner
-		local autoBanner = new("Frame", {
-			LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 24),
-			Bg = "row", Tr = "rowTr", BorderSizePixel = 0, Parent = cfgBody,
-		}, {round(7), stroke("line", 1, C.lineTr)})
-		local autoDot = new("Frame", {
-			Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0),
-			BackgroundColor3 = C.mute, BorderSizePixel = 0, Parent = autoBanner,
-		}, {round("full")})
-		local autoStatusLbl = T{
-			p = autoBanner, t = "", f = sans(W_.Regular), s = 9.8, c = "sub",
-			pos = UDim2.fromOffset(21, 0), sz = UDim2.new(1, -28, 1, 0),
-		}
-		autoStatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
-
-		-- Row 3: Selectable File List (ScrollingFrame)
+		-- Row 2: Clickable File List (selected file automatically auto-loads!)
 		local listFrame = new("ScrollingFrame", {
-			LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 112),
+			LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 126),
 			BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.72,
 			BorderSizePixel = 0, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollBarThickness = 3, ScrollBarImageColor3 = Color3.new(1, 1, 1), ScrollBarImageTransparency = 0.80,
@@ -4122,35 +4220,28 @@ function Library:CreateWindow(opts)
 			new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}),
 		})
 
-		-- Row 4: Save & Set Auto-Load
-		local actionRow1 = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 29), BackgroundTransparency = 1, Parent = cfgBody}, {
-			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7)}),
-		})
+		-- Row 3: Separate Save button (full width, super clear)
 		local saveB = new("TextButton", {
-			Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = C.accent,
-			Text = (lang == "th") and "บันทึก" or "Save", FontFace = sans(W_.Bold), TextSize = 10.8,
-			TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow1,
+			LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 30),
+			BackgroundColor3 = C.accent,
+			Text = (lang == "th") and "บันทึก" or "Save", FontFace = sans(W_.Bold), TextSize = 11.2,
+			TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = cfgBody,
 		}, {round(7)})
-		local setAutoB = new("TextButton", {
-			Size = UDim2.new(0.5, -3.5, 1, 0), Bg = "row", Tr = "rowTr",
-			Text = (lang == "th") and "ตั้งโหลดอัตโนมัติ" or "Set Auto-Load", FontFace = sans(W_.SemiBold), TextSize = 10.2,
-			Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow1,
-		}, {round(7), stroke("line", 1, C.lineTr)})
-		mkBounce(saveB); mkBounce(setAutoB)
+		mkBounce(saveB)
 
-		-- Row 5: Delete Selected & Delete All
-		local actionRow2 = new("Frame", {LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 27), BackgroundTransparency = 1, Parent = cfgBody}, {
+		-- Row 4: Delete Selected & Delete All
+		local delRow = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7)}),
 		})
 		local delOneB = new("TextButton", {
 			Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = rgb(248, 113, 113), BackgroundTransparency = 0.90,
-			Text = (lang == "th") and "ลบไฟล์ที่เลือก" or "Delete Selected", FontFace = sans(W_.SemiBold), TextSize = 10.2,
-			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow2,
+			Text = (lang == "th") and "ลบที่เลือก" or "Delete Selected", FontFace = sans(W_.SemiBold), TextSize = 10.4,
+			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = delRow,
 		}, {round(7), stroke(rgb(248, 113, 113), 1, 0.68)})
 		local delAllB = new("TextButton", {
 			Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = rgb(248, 113, 113), BackgroundTransparency = 0.90,
-			Text = (lang == "th") and "ลบทั้งหมด" or "Delete All", FontFace = sans(W_.SemiBold), TextSize = 10.2,
-			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = actionRow2,
+			Text = (lang == "th") and "ลบทั้งหมด" or "Delete All", FontFace = sans(W_.SemiBold), TextSize = 10.4,
+			TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = delRow,
 		}, {round(7), stroke(rgb(248, 113, 113), 1, 0.68)})
 		mkBounce(delOneB); mkBounce(delAllB)
 
@@ -4162,28 +4253,13 @@ function Library:CreateWindow(opts)
 			end
 			if not stillExists then activeProfile = nil end
 
-			local isAutoActive = (State.autoload == true and State.autoloadFile and State.autoloadFile ~= "")
-			if isAutoActive then
-				autoDot.BackgroundColor3 = C.ok
-				autoStatusLbl.Text = ((lang == "th") and "โหลดอัตโนมัติ: " or "Auto-Load: ") .. State.autoloadFile
-			else
-				autoDot.BackgroundColor3 = C.mute
-				autoStatusLbl.Text = (lang == "th") and "ยังไม่ได้ตั้งไฟล์โหลดอัตโนมัติ" or "No Auto-Load file set"
-			end
-
-			if activeProfile and State.autoload == true and State.autoloadFile == activeProfile then
-				setAutoB.Text = (lang == "th") and "ยกเลิกอัตโนมัติ" or "Unset Auto-Load"
-			else
-				setAutoB.Text = (lang == "th") and "ตั้งโหลดอัตโนมัติ" or "Set Auto-Load"
-			end
-
-			saveB.Text = (lang == "th") and "บันทึก" or "Save"
 			createB.Text = (lang == "th") and "+ สร้างไฟล์" or "+ Create"
+			saveB.Text = (lang == "th") and "บันทึก" or "Save"
 			delOneB.Text = confirmDelOne
-				and ((lang == "th") and "ยืนยันลบไฟล์นี้?" or "Confirm Delete?")
-				or ((lang == "th") and "ลบไฟล์ที่เลือก" or "Delete Selected")
+				and ((lang == "th") and "ยืนยันลบ?" or "Confirm?")
+				or ((lang == "th") and "ลบที่เลือก" or "Delete Selected")
 			delAllB.Text = confirmDelAll
-				and ((lang == "th") and "ยืนยันลบทั้งหมด?" or "Confirm All?")
+				and ((lang == "th") and "ยืนยันลบหมด?" or "Confirm All?")
 				or ((lang == "th") and "ลบทั้งหมด" or "Delete All")
 
 			for _, ch in ipairs(listFrame:GetChildren()) do
@@ -4193,18 +4269,17 @@ function Library:CreateWindow(opts)
 			if #profiles == 0 then
 				T{
 					p = listFrame,
-					t = (lang == "th") and "ยังไม่มีไฟล์ — พิมพ์ชื่อด้านบนแล้วกด '+ สร้างไฟล์'" or "No files yet — type a name and tap '+ Create'",
+					t = (lang == "th") and "ยังไม่มีไฟล์ — ใส่ชื่อแล้วกด + สร้างไฟล์" or "No files — type a name & tap + Create",
 					f = sans(W_.Regular), s = 10, c = "mute", xa = Enum.TextXAlignment.Center,
-					sz = UDim2.new(1, 0, 0, 96),
+					sz = UDim2.new(1, 0, 0, 110),
 				}
 				return
 			end
 
 			for idx, nm in ipairs(profiles) do
 				local isSel = (nm == activeProfile)
-				local isAuto = (State.autoload == true and State.autoloadFile == nm)
 				local row = new("TextButton", {
-					LayoutOrder = idx, Size = UDim2.new(1, 0, 0, 29),
+					LayoutOrder = idx, Size = UDim2.new(1, 0, 0, 30),
 					BackgroundColor3 = isSel and C.accent or rgb(255, 255, 255),
 					BackgroundTransparency = isSel and 0.87 or 0.955,
 					Text = "", AutoButtonColor = false, BorderSizePixel = 0, Parent = listFrame,
@@ -4220,12 +4295,12 @@ function Library:CreateWindow(opts)
 				end
 
 				local nmLbl = T{
-					p = row, t = nm, f = sans(isSel and W_.Bold or W_.Medium), s = 10.6, c = "text",
-					pos = UDim2.fromOffset(28, 0), sz = UDim2.new(1, isAuto and -76 or -34, 1, 0),
+					p = row, t = nm, f = sans(isSel and W_.Bold or W_.Medium), s = 10.8, c = "text",
+					pos = UDim2.fromOffset(28, 0), sz = UDim2.new(1, isSel and -74 or -34, 1, 0),
 				}
 				nmLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-				if isAuto then
+				if isSel then
 					local badge = new("Frame", {
 						Size = UDim2.fromOffset(38, 16), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0),
 						BackgroundColor3 = C.ok, BackgroundTransparency = 0.82, BorderSizePixel = 0, Parent = row,
@@ -4237,11 +4312,14 @@ function Library:CreateWindow(opts)
 					confirmDelOne = false
 					confirmDelAll = false
 					activeProfile = nm
+					State.autoload = true
+					State.autoloadFile = nm
+					saveState()
 					local ok = cfgLoad(nm)
 					refreshProfileUI()
 					notify{
-						Title = (lang == "th") and "เลือกไฟล์แล้ว" or "File Selected",
-						Content = ok and (((lang == "th") and "โหลดค่าจาก '" or "Loaded '") .. nm .. "'") or nm,
+						Title = (lang == "th") and "เลือกไฟล์แล้ว" or "Selected",
+						Content = ok and (((lang == "th") and "โหลดอัตโนมัติ: " or "Auto-Load: ") .. nm) or nm,
 						Type = ok and "success" or "info",
 						Duration = 2.0,
 					}
@@ -4250,18 +4328,15 @@ function Library:CreateWindow(opts)
 		end
 
 		table.insert(langCallbacks, function()
-			nameBox.PlaceholderText = (lang == "th") and "พิมพ์ชื่อไฟล์ เช่น หลัก, ฟาร์ม..." or "New file name..."
+			if unloaded or not cfgBody.Parent then return end
+			nameBox.PlaceholderText = (lang == "th") and "ชื่อไฟล์..." or "File name..."
 			refreshProfileUI()
 		end)
 
 		createB.MouseButton1Click:Connect(function()
 			local nm = cleanCfgName(nameBox.Text)
 			if nm == "" then
-				notify{
-					Title = (lang == "th") and "กรุณาใส่ชื่อไฟล์" or "Name Required",
-					Content = (lang == "th") and "พิมพ์ชื่อไฟล์ก่อนกดสร้างครับ" or "Type a file name first",
-					Type = "warning", Duration = 2.2,
-				}
+				notify{Title = (lang == "th") and "กรุณาใส่ชื่อไฟล์" or "Name Required", Content = (lang == "th") and "พิมพ์ชื่อไฟล์ก่อนกดสร้าง" or "Type a file name first", Type = "warning", Duration = 2.0}
 				return
 			end
 			confirmDelOne = false
@@ -4269,48 +4344,36 @@ function Library:CreateWindow(opts)
 			local ok, err = cfgSave(nm, "")
 			if ok then
 				activeProfile = nm
+				State.autoload = true
+				State.autoloadFile = nm
+				saveState()
 				nameBox.Text = ""
 				refreshProfileUI()
 			end
 			notify{
-				Title = ok and ((lang == "th") and "สร้างไฟล์แล้ว" or "File Created") or "Error",
-				Content = ok and (((lang == "th") and "สร้างและเลือก '" or "Created '") .. nm .. "'") or tostring(err or "No file API"),
-				Type = ok and "success" or "warning", Duration = 2.4,
+				Title = ok and ((lang == "th") and "สร้างไฟล์แล้ว" or "Created") or "Error",
+				Content = ok and (((lang == "th") and "เลือกและโหลดอัตโนมัติ: " or "Auto-Load: ") .. nm) or tostring(err or "No file API"),
+				Type = ok and "success" or "warning", Duration = 2.2,
 			}
 		end)
 
 		saveB.MouseButton1Click:Connect(function()
 			if not activeProfile then
-				notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File Selected", Content = (lang == "th") and "กรุณาสร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.2}
+				notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File Selected", Content = (lang == "th") and "สร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.0}
 				return
 			end
 			local ok, err = cfgSave(activeProfile, "")
-			if ok then refreshProfileUI() end
-			notify{
-				Title = ok and ((lang == "th") and "บันทึกแล้ว" or "Saved") or "Error",
-				Content = ok and (((lang == "th") and "บันทึกค่าลง '" or "Saved '") .. activeProfile .. "'") or tostring(err or "No file API"),
-				Type = ok and "success" or "warning", Duration = 2.2,
-			}
-		end)
-
-		setAutoB.MouseButton1Click:Connect(function()
-			if not activeProfile then
-				notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File Selected", Content = (lang == "th") and "กรุณาสร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.2}
-				return
-			end
-			if State.autoload == true and State.autoloadFile == activeProfile then
-				State.autoload = false
-				State.autoloadFile = nil
-				saveState()
-				notify{Title = (lang == "th") and "ยกเลิกโหลดอัตโนมัติ" or "Auto-Load Off", Content = activeProfile, Type = "info", Duration = 2.2}
-			else
-				cfgSave(activeProfile, "")
+			if ok then
 				State.autoload = true
 				State.autoloadFile = activeProfile
 				saveState()
-				notify{Title = (lang == "th") and "ตั้งโหลดอัตโนมัติแล้ว" or "Auto-Load Set", Content = ((lang == "th") and "รอบถัดไปจะโหลด '" or "Will auto-load '") .. activeProfile .. "'", Type = "success", Duration = 2.4}
+				refreshProfileUI()
 			end
-			refreshProfileUI()
+			notify{
+				Title = ok and ((lang == "th") and "บันทึกแล้ว" or "Saved") or "Error",
+				Content = ok and activeProfile or tostring(err or "No file API"),
+				Type = ok and "success" or "warning", Duration = 2.0,
+			}
 		end)
 
 		delOneB.MouseButton1Click:Connect(function()
@@ -4334,7 +4397,7 @@ function Library:CreateWindow(opts)
 			end
 			activeProfile = nil
 			refreshProfileUI()
-			notify{Title = ok and ((lang == "th") and "ลบไฟล์แล้ว" or "Deleted") or "Delete Failed", Content = target, Type = ok and "info" or "warning", Duration = 2.2}
+			notify{Title = ok and ((lang == "th") and "ลบแล้ว" or "Deleted") or "Delete Failed", Content = target, Type = ok and "info" or "warning", Duration = 2.0}
 		end)
 
 		delAllB.MouseButton1Click:Connect(function()
@@ -4359,7 +4422,7 @@ function Library:CreateWindow(opts)
 			saveState()
 			activeProfile = nil
 			refreshProfileUI()
-			notify{Title = (lang == "th") and "ลบทั้งหมดแล้ว" or "Deleted All", Content = ((lang == "th") and "ล้างไฟล์เซฟ " or "Cleared ") .. tostring(n) .. ((lang == "th") and " ไฟล์" or " files"), Type = "info", Duration = 2.4}
+			notify{Title = (lang == "th") and "ลบทั้งหมดแล้ว" or "Deleted All", Content = tostring(n) .. ((lang == "th") and " ไฟล์" or " files"), Type = "info", Duration = 2.0}
 		end)
 
 		refreshProfileUI()
@@ -4426,6 +4489,7 @@ function Library:CreateWindow(opts)
 	end
 
 	if CFG.Loading then
+		local function _runLoadingSplash()
 		Root.Visible = false
 		local lw, lh, lfoot = 540, 224, 34
 		local lAlive = true
@@ -4607,23 +4671,11 @@ function Library:CreateWindow(opts)
 			task.wait(0.24)
 			if Gui.Parent then
 				runAutoLoad()
-				if autoHideOnRun then
-					autoHideFired = true
-					Root.Visible = false
-					OuterDecoLayer.Visible = false
-					ringsVisible(false)
-					pillShow(true)
-					notify{
-						Title = (lang == "th") and "ซ่อนอัตโนมัติ (ปุ่มเหลือง)" or "Auto-Minimized",
-						Content = (lang == "th") and "กดปุ่ม ZENITH ด้านบนเพื่อเปิดหน้าต่างอีกครั้ง" or "Tap the top pill to reopen",
-						Type = "info",
-						Duration = 2.8,
-					}
-				else
-					foldOpen()
-				end
+				foldOpen()
 			end
 		end)
+		end
+		_runLoadingSplash()
 	end
 
 	-- Ready-made built-in tabs (Home first, Settings pinned rightmost)
