@@ -347,7 +347,7 @@ function Library:CreateWindow(opts)
 					if type(a.antiAfk) == "boolean" then State.antiAfk = a.antiAfk end
 					if type(a.autoRejoin) == "boolean" then State.autoRejoin = a.autoRejoin end
 					if type(a.fpsBoost) == "boolean" then State.fpsBoost = a.fpsBoost end
-					if type(a.uiScale) == "number" and a.uiScale == a.uiScale then State.uiScale = math.clamp(a.uiScale, 0.55, 1.40) end
+					if type(a.uiScaleV2) == "number" and a.uiScaleV2 == a.uiScaleV2 then State.uiScaleV2 = math.clamp(a.uiScaleV2, 0.55, 1.40) end
 					if type(a.theme) == "string" and THEMES[a.theme] then State.theme = a.theme end
 					if a.uiStyle == "Studio" or a.uiStyle == "Icons" then State.uiStyle = a.uiStyle end
 					if type(a.showTabNames) == "boolean" then State.showTabNames = a.showTabNames end
@@ -370,7 +370,7 @@ function Library:CreateWindow(opts)
 				antiAfk = State.antiAfk,
 				autoRejoin = State.autoRejoin,
 				fpsBoost = State.fpsBoost,
-				uiScale = State.uiScale,
+				uiScaleV2 = State.uiScaleV2V2,
 				theme = ThemeName,
 				uiStyle = uiStyle,
 				showTabNames = showTabNames,
@@ -490,9 +490,9 @@ function Library:CreateWindow(opts)
 		local pct = tostring(math.round(Scale.Scale * 100)) .. "%"
 		for _, fn in ipairs(uiScaleSyncFns) do pcall(fn, pct) end
 	end
-	if type(State.uiScale) == "number" then
+	if type(State.uiScaleV2) == "number" then
 		manualScaled = true
-		Scale.Scale = math.clamp(State.uiScale, 0.55, 1.40)
+		Scale.Scale = math.clamp(State.uiScaleV2, 0.55, 1.40)
 	else
 		Scale.Scale = CFG.AutoScale and autoScale() or CFG.Scale
 	end
@@ -1956,7 +1956,7 @@ function Library:CreateWindow(opts)
 			if isPress(i) and resizing then
 				resizing = false
 				paintGrip(false)
-				State.uiScale = math.round(Scale.Scale * 100) / 100
+				State.uiScaleV2 = math.round(Scale.Scale * 100) / 100
 				saveState()
 				notifyUiScaleLabels()
 			end
@@ -4499,7 +4499,7 @@ function Library:CreateWindow(opts)
 			end)
 			wsResetB.MouseButton1Click:Connect(function()
 				manualScaled = false
-				State.uiScale = nil
+				State.uiScaleV2 = nil
 				local target = CFG.AutoScale and autoScale() or CFG.Scale
 				tweenE(Scale, 0.22, {Scale = target}, Enum.EasingStyle.Quint)
 				saveState()
