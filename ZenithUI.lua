@@ -2,6 +2,70 @@
 	Zenith Lite UI Library — Exact 1:1 Pixel Port of zenith_altemis_v3.html
 	Built on ZenithUI architecture (Root > Main > Inner + ZIndex 100 Border + glowRings)
 	Every hex color, alpha, radius, height, padding & ratio matched directly to the website CSS.
+
+	================================================================
+	คู่มือการใช้งาน ZenithUI (อ่านบน GitHub)
+	================================================================
+
+	[การใช้งานหน้าต่าง UI]
+	- เปิด / ปิดหน้าต่าง: กดปุ่ม RightControl บนคีย์บอร์ด (เปลี่ยนได้ด้วย opts.ToggleKey)
+	  ส่วนมือถือให้ตั้ง FloatButton = true เพื่อให้มีปุ่มลอย
+	- เปลี่ยนหน้า: แตะชื่อแท็บเพื่อสลับหน้า ถ้าแท็บถูกซ่อนตอนเลื่อนลง ให้เลื่อนกลับขึ้นด้านบน
+	- ปรับหน้าตา: เปลี่ยนธีม ขนาด และรูปแบบยูไอได้ที่แท็บ Settings
+
+	[สำหรับคนเขียนสคริปต์]
+	1. โหลดไลบรารี
+	   local Zenith = loadstring(game:HttpGet("ลิงก์ raw จาก GitHub"))()
+
+	2. สร้างหน้าต่าง
+	   local Window = Zenith:CreateWindow({
+	       Name = "MyHub",
+	       Title = "MY HUB",
+	       -- Badge = "Lite",
+	       -- Theme = "Classic", -- Classic | Halloween | Christmas | Hacker | Xianxia
+	       -- ToggleKey = Enum.KeyCode.RightControl,
+	       -- FloatButton = true,
+	       -- AutoHome = true,
+	       -- AutoSettings = true,
+	   })
+
+	3. สร้างแท็บและกล่อง (Section)
+	   local Tab = Window:AddTab("ทั่วไป", "home")
+	   local Box = Tab:AddSection("หลัก")
+
+	4. เพิ่มคอนโทรลต่าง ๆ
+	   - ข้อความ:
+	     Box:AddLabel("ข้อความบรรทัดเดียวหรือหลายบรรทัด")
+	     Box:AddParagraph("หัวข้อ", "รายละเอียด")
+
+	   - ปุ่ม:
+	     Box:AddButton({ Title = "กดฉัน", Callback = function() end })
+
+	   - สวิตช์:
+	     Box:AddToggle({ Title = "เปิดใช้", Default = false, Flag = "on", Callback = function(v) end })
+
+	   - สไลเดอร์:
+	     Box:AddSlider({ Title = "ค่า", Min = 0, Max = 100, Default = 50, Step = 1, Suffix = "", Callback = function(v) end })
+
+	   - ตัวเลือก (Dropdown):
+	     Box:AddDropdown({ Title = "โหมด", Options = {"A", "B"}, Default = "A", Multi = false, Callback = function(v) end })
+
+	   - ช่องกรอกข้อความ:
+	     Box:AddInput({ Title = "ชื่อ", Default = "", Placeholder = "พิมพ์ที่นี่...", Callback = function(text) end })
+
+	   - ปุ่มลัด (Keybind):
+	     Box:AddKeybind({ Title = "ปุ่มลัด", Default = Enum.KeyCode.F, Callback = function(key) end })
+
+	   - แจ้งเตือน (Notify):
+	     Window:Notify({ Title = "หัวข้อ", Content = "ข้อความ", Type = "info", Duration = 3 })
+	     -- Type: "info" | "success" | "warning" | "error"
+
+	[บันทึกค่าและปัญหาที่พบบ่อย]
+	- บันทึกค่า: ใส่ Flag ที่ไม่ซ้ำกันให้แต่ละตัว แล้วใช้ Window:SaveConfig("ชื่อ") และ Window:LoadConfig("ชื่อ")
+	  (ตัวรันต้องรองรับ writefile / readfile / isfile)
+	- Callback ไม่ทำงานตอนเปิด: ค่า Default จะไม่เรียก Callback เอง จะเรียกเมื่อผู้ใช้เปลี่ยนค่า หรือโหลดคอนฟิก
+	- โหลดไม่ขึ้น: ตรวจว่าลิงก์เป็น raw.githubusercontent.com และ repo เป็นสาธารณะ แล้วดูข้อความสีแดงในคอนโซล (F9)
+	================================================================
 ]]
 
 local Players = game:GetService("Players")
@@ -281,13 +345,12 @@ local L = {
 }
 
 ----------------------------------------------------------------
--- PUBLIC ELEMENT API + คู่มือภาษาไทยในยูไอ
+-- PUBLIC ELEMENT API
 -- อยู่นอก CreateWindow เพื่อไม่ให้ชนลิมิต local ของ Luau
 ----------------------------------------------------------------
 local function installElements(X)
 	local Window, CFG, C = X.Window, X.CFG, X.C
 	local new, T, stroke, icon, themed, bind = X.new, X.T, X.stroke, X.icon, X.themed, X.bind
-	local guideDone = false
 
 	local function fire(cb, ...)
 		if type(cb) ~= "function" then return end
@@ -560,37 +623,6 @@ local function installElements(X)
 		if not page.AddSection then
 			function page:AddSection(title, secIcon) return makeSection(page, title, secIcon) end
 		end
-		return page
-	end
-
-	function Window:AddGuide(gOpts)
-		if guideDone then return end
-		guideDone = true
-		gOpts = gOpts or {}
-		local name = gOpts.Name or "คู่มือ"
-		local page = self:AddTab(name, "book-open")
-		if X.Tabs[name] then X.Tabs[name].btn.LayoutOrder = 9998 end
-
-		local s1 = page:AddSection("เริ่มต้นใช้งาน", "info")
-		s1:AddParagraph("เปิด / ปิดหน้าต่าง", "กดปุ่ม " .. CFG.ToggleKey.Name .. " บนคีย์บอร์ด ส่วนมือถือให้ตั้ง FloatButton = true เพื่อให้มีปุ่มลอย")
-		s1:AddParagraph("เปลี่ยนหน้า", "แตะชื่อแท็บเพื่อสลับหน้า ถ้าแท็บถูกซ่อนตอนเลื่อนลง ให้เลื่อนกลับขึ้นด้านบน")
-		s1:AddParagraph("ปรับหน้าตา", "เปลี่ยนธีม ขนาด และรูปแบบยูไอได้ที่แท็บ Settings")
-
-		local s2 = page:AddSection("สำหรับคนเขียนสคริปต์", "keyboard")
-		s2:AddParagraph("1. โหลดไลบรารี", 'local Zenith = loadstring(game:HttpGet("ลิงก์ raw จาก GitHub"))()')
-		s2:AddParagraph("2. สร้างหน้าต่าง", 'local Window = Zenith:CreateWindow({ Name = "MyHub", Title = "MY HUB" })')
-		s2:AddParagraph("3. สร้างแท็บและกล่อง", 'local Tab = Window:AddTab("ทั่วไป", "home")\nlocal Box = Tab:AddSection("หลัก")')
-		s2:AddParagraph("ปุ่ม", 'Box:AddButton({ Title = "กดฉัน", Callback = function() end })')
-		s2:AddParagraph("สวิตช์", 'Box:AddToggle({ Title = "เปิดใช้", Default = false, Flag = "on", Callback = function(v) end })')
-		s2:AddParagraph("สไลเดอร์", 'Box:AddSlider({ Title = "ค่า", Min = 0, Max = 100, Default = 50, Callback = function(v) end })')
-		s2:AddParagraph("ตัวเลือก", 'Box:AddDropdown({ Title = "โหมด", Options = {"A", "B"}, Multi = false, Callback = function(v) end })')
-		s2:AddParagraph("ช่องกรอก / ปุ่มลัด", 'Box:AddInput({ Title = "ชื่อ", Callback = function(text) end })\nBox:AddKeybind({ Title = "ปุ่มลัด", Default = Enum.KeyCode.F, Callback = function() end })')
-		s2:AddParagraph("แจ้งเตือน", 'Window:Notify({ Title = "หัวข้อ", Content = "ข้อความ", Duration = 3 })')
-
-		local s3 = page:AddSection("บันทึกค่าและปัญหาที่พบบ่อย", "circle-help")
-		s3:AddParagraph("บันทึกค่า", "ใส่ Flag ที่ไม่ซ้ำกันให้แต่ละตัว แล้วใช้ Window:SaveConfig(\"ชื่อ\") และ Window:LoadConfig(\"ชื่อ\") ตัวรันต้องรองรับ writefile")
-		s3:AddParagraph("Callback ไม่ทำงานตอนเปิด", "ค่า Default จะไม่เรียก Callback เอง จะเรียกเมื่อผู้ใช้เปลี่ยนค่า หรือโหลดคอนฟิก")
-		s3:AddParagraph("โหลดไม่ขึ้น", "ตรวจว่าลิงก์เป็น raw.githubusercontent.com และ repo เป็นสาธารณะ แล้วดูข้อความสีแดงในคอนโซล (F9)")
 		return page
 	end
 end
@@ -6137,9 +6169,6 @@ function Library:CreateWindow(opts)
 	-- Pass AutoHome = false / AutoSettings = false in CreateWindow to disable.
 	if CFG.AutoHome then
 		Window:AddHome(type(opts.HomeOpts) == "table" and opts.HomeOpts or nil)
-	end
-	if opts.AutoGuide ~= false then
-		Window:AddGuide(type(opts.GuideOpts) == "table" and opts.GuideOpts or nil)
 	end
 	if CFG.AutoSettings then
 		Window:AddSettings(type(opts.SettingsOpts) == "table" and opts.SettingsOpts or nil)
