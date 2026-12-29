@@ -79,7 +79,7 @@ local THEMES = {
 		row = rgb(255, 255, 255), rowTr = 0.968,              -- rgba(255,255,255,0.032)
 		sec = rgb(255, 255, 255), secTr = 0.975,              -- rgba(255,255,255,0.025)
 		line = rgb(255, 255, 255), lineTr = 0.952,            -- rgba(255,255,255,0.065)
-		divider = rgb(255, 255, 255), divTr = 0.93,           -- rgba(255,255,255,0.07)
+		divider = rgb(255, 255, 255), divTr = 0.955,          -- faded subtle divider
 		tabOn = rgb(255, 255, 255), tabOnTr = 0.915,          -- rgba(255,255,255,0.085)
 		tabLine = rgb(255, 255, 255), tabLineTr = 0.86,       -- rgba(255,255,255,0.14)
 		border = rgb(255, 255, 255), borderTr = 0.91,         -- rgba(255,255,255,0.09)
@@ -280,6 +280,321 @@ local L = {
 	R_CARD = 11,
 }
 
+----------------------------------------------------------------
+-- PUBLIC ELEMENT API + คู่มือภาษาไทยในยูไอ
+-- อยู่นอก CreateWindow เพื่อไม่ให้ชนลิมิต local ของ Luau
+----------------------------------------------------------------
+local function installElements(X)
+	local Window, CFG, C = X.Window, X.CFG, X.C
+	local new, T, stroke, icon, themed, bind = X.new, X.T, X.stroke, X.icon, X.themed, X.bind
+	local guideDone = false
+
+	local function fire(cb, ...)
+		if type(cb) ~= "function" then return end
+		local args = table.pack(...)
+		task.spawn(function()
+			local ok, err = pcall(cb, table.unpack(args, 1, args.n))
+			if not ok then warn("[ZenithUI Callback]", err) end
+		end)
+	end
+
+	local function vlist(gap)
+		return new("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap)})
+	end
+
+	-- ข้อความหลายบรรทัด สูงตามเนื้อหา
+	local function wrapText(parent, order, text, size, color)
+		local l = T{p = parent, t = text, f = sans(W_.Regular), s = size, c = color, ya = Enum.TextYAlignment.Top, sz = UDim2.new(1, 0, 0, 0)}
+		l.LayoutOrder = order
+		l.AutomaticSize = Enum.AutomaticSize.Y
+		l.TextWrapped = true
+		return l
+	end
+
+	local function makeSection(page, title, iconName)
+		page._order = (page._order or 0) + 1
+		local card = new("Frame", {
+			LayoutOrder = page._order, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			Bg = "sec", Tr = "secTr", BorderSizePixel = 0, Parent = page.Scroller,
+		}, {
+			round(L.R_CARD), stroke("line", 1, C.lineTr), vlist(6),
+			new("UIPadding", {PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12)}),
+		})
+		local Sec, order = {Frame = card}, 0
+		local function nextOrder() order += 1; return order end
+
+		if title and title ~= "" then
+			local head = new("Frame", {LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, Parent = card})
+			icon(head, iconName or "list", 14, "accent", UDim2.fromScale(0, 0.5), Vector2.new(0, 0.5))
+			T{p = head, t = title, f = sans(W_.Bold), s = 12.5, c = "text", pos = UDim2.fromOffset(22, 0), sz = UDim2.new(1, -22, 1, 0)}
+		end
+
+		local function row(height, class)
+			local props = {LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1, Parent = card}
+			if class == "TextButton" then props.Text = ""; props.AutoButtonColor = false end
+			return new(class or "Frame", props)
+		end
+
+		local function register(o, obj)
+			if o.Flag then Window.RegisterFlag(o.Flag, obj, obj.Get, obj.Set) end
+			return obj
+		end
+
+		function Sec:AddLabel(text)
+			local l = wrapText(card, nextOrder(), tostring(text or ""), 11.4, "text")
+			return {Set = function(v) l.Text = tostring(v) end, Get = function() return l.Text end}
+		end
+
+		function Sec:AddParagraph(head, body)
+			local box = new("Frame", {LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = card}, {vlist(3)})
+			local h = wrapText(box, 1, tostring(head or ""), 11.8, "accent")
+			h.FontFace = sans(W_.SemiBold)
+			local b = wrapText(box, 2, tostring(body or ""), 11, "sub")
+			return {Set = function(v) b.Text = tostring(v) end, Get = function() return b.Text end}
+		end
+
+		function Sec:AddButton(o)
+			o = o or {}
+			local b = row(32, "TextButton")
+			b.BackgroundTransparency = 0.92
+			b.BackgroundColor3 = Color3.new(1, 1, 1)
+			round(8).Parent = b
+			stroke("line", 1, C.lineTr).Parent = b
+			local l = T{p = b, t = o.Title or "Button", f = sans(W_.SemiBold), s = 11.4, c = "text", xa = Enum.TextXAlignment.Center}
+			b.MouseButton1Click:Connect(function() fire(o.Callback) end)
+			return {SetTitle = function(v) l.Text = tostring(v) end, Fire = function() fire(o.Callback) end}
+		end
+
+		function Sec:AddToggle(o)
+			o = o or {}
+			local state = (o.Default == true)
+			local b = row(34, "TextButton")
+			T{p = b, t = o.Title or "Toggle", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(1, -50, 1, 0)}
+			local track = new("Frame", {Size = UDim2.fromOffset(38, 21), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), BorderSizePixel = 0, Parent = b}, {round("full"), stroke("line", 1, C.lineTr)})
+			local knob = new("Frame", {Size = UDim2.fromOffset(15, 15), AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0, Parent = track}, {round("full")})
+			local function paintToggle()
+				track.BackgroundColor3 = state and C.accent or Color3.new(1, 1, 1)
+				track.BackgroundTransparency = state and 0 or 0.88
+				knob.BackgroundColor3 = state and C.accentFg or rgb(230, 234, 240)
+				knob.Position = UDim2.new(0, state and 20 or 3, 0.5, 0)
+			end
+			themed(paintToggle)
+			local obj = {}
+			function obj.Get() return state end
+			function obj.Set(v) state = v and true or false; paintToggle(); fire(o.Callback, state) end
+			b.MouseButton1Click:Connect(function() obj.Set(not state) end)
+			return register(o, obj)
+		end
+
+		function Sec:AddSlider(o)
+			o = o or {}
+			local minV, maxV = tonumber(o.Min) or 0, tonumber(o.Max) or 100
+			local step = math.abs(tonumber(o.Step) or 1)
+			if step == 0 then step = 1 end
+			local suffix = o.Suffix or ""
+			local function snap(v)
+				v = math.floor((v - minV) / step + 0.5) * step + minV
+				return math.clamp(tonumber(string.format("%.4f", v)), minV, maxV)
+			end
+			local value = snap(tonumber(o.Default) or minV)
+			local box = row(46)
+			T{p = box, t = o.Title or "Slider", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(1, -70, 0, 20)}
+			local valLbl = T{p = box, f = mono(W_.Bold), s = 10.5, c = "sub", xa = Enum.TextXAlignment.Right, sz = UDim2.fromOffset(66, 20), ap = Vector2.new(1, 0), pos = UDim2.fromScale(1, 0)}
+			local hit = new("TextButton", {Size = UDim2.new(1, 0, 0, 22), Position = UDim2.fromOffset(0, 22), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = box})
+			local bar = new("Frame", {Size = UDim2.new(1, -12, 0, 6), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.88, BorderSizePixel = 0, Parent = hit}, {round("full")})
+			local fill = new("Frame", {BorderSizePixel = 0, Bg = "accent", Parent = bar}, {round("full")})
+			local function paintSlider()
+				local pct = (value - minV) / math.max(maxV - minV, 1e-9)
+				fill.Size = UDim2.fromScale(math.clamp(pct, 0, 1), 1)
+				valLbl.Text = tostring(value) .. suffix
+			end
+			paintSlider()
+			local obj = {}
+			function obj.Get() return value end
+			function obj.Set(v)
+				local n = tonumber(v)
+				if not n then return end
+				n = snap(n)
+				if n == value then return end
+				value = n; paintSlider(); fire(o.Callback, value)
+			end
+			local dragging = false
+			local function setX(x)
+				local pct = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+				obj.Set(minV + pct * (maxV - minV))
+			end
+			hit.InputBegan:Connect(function(i)
+				if isPress(i) then
+					dragging = true
+					page.Scroller.ScrollingEnabled = false -- กันหน้าเลื่อนตามนิ้วบนมือถือ
+					setX(i.Position.X)
+				end
+			end)
+			bind(UIS.InputChanged, function(i) if dragging and isMove(i) then setX(i.Position.X) end end)
+			bind(UIS.InputEnded, function(i)
+				if dragging and isPress(i) then dragging = false; page.Scroller.ScrollingEnabled = true end
+			end)
+			return register(o, obj)
+		end
+
+		function Sec:AddInput(o)
+			o = o or {}
+			local value = tostring(o.Default or "")
+			local box = row(52)
+			T{p = box, t = o.Title or "Input", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(1, 0, 0, 18)}
+			local tb = new("TextBox", {
+				Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, 21), Text = value,
+				PlaceholderText = o.Placeholder or "พิมพ์ที่นี่...", FontFace = sans(W_.Regular), TextSize = 11.2,
+				Tx = "text", Bg = "row", Tr = "rowTr", ClearTextOnFocus = false, BorderSizePixel = 0, Parent = box,
+			}, {round(8), stroke("line", 1, C.lineTr)})
+			local obj = {}
+			function obj.Get() return value end
+			function obj.Set(v) value = tostring(v or ""); tb.Text = value; fire(o.Callback, value) end
+			tb.FocusLost:Connect(function() if tb.Text ~= value then obj.Set(tb.Text) end end)
+			return register(o, obj)
+		end
+
+		function Sec:AddDropdown(o)
+			o = o or {}
+			local multi = (o.Multi == true)
+			local options = table.clone(o.Options or {})
+			local selected = {}
+			local function choose(v)
+				table.clear(selected)
+				if type(v) == "table" then
+					for _, x in ipairs(v) do
+						if table.find(options, x) then table.insert(selected, x); if not multi then break end end
+					end
+				elseif v ~= nil and table.find(options, v) then
+					table.insert(selected, v)
+				end
+			end
+			choose(o.Default)
+			local head = row(32, "TextButton")
+			T{p = head, t = o.Title or "Dropdown", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.5, 0, 1, 0)}
+			local cur = T{p = head, f = sans(W_.SemiBold), s = 11, c = "sub", xa = Enum.TextXAlignment.Right, sz = UDim2.new(0.5, -20, 1, 0), pos = UDim2.fromScale(0.5, 0)}
+			cur.TextTruncate = Enum.TextTruncate.AtEnd
+			icon(head, "chevron-down", 13, "sub", UDim2.fromScale(1, 0.5), Vector2.new(1, 0.5))
+			local list = new("Frame", {LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, Parent = card}, {vlist(4)})
+			local obj, buttons = {}, {}
+			function obj.Get()
+				if multi then return table.clone(selected) end
+				return selected[1]
+			end
+			local function paintDrop()
+				cur.Text = #selected > 0 and table.concat(selected, ", ") or "เลือก..."
+				for name, b in pairs(buttons) do
+					local on = table.find(selected, name) ~= nil
+					b.BackgroundColor3 = on and C.accent or Color3.new(1, 1, 1)
+					b.BackgroundTransparency = on and 0 or 0.94
+					b.TextColor3 = on and C.accentFg or C.text
+				end
+			end
+			function obj.Set(v) choose(v); paintDrop(); fire(o.Callback, obj.Get()) end
+			local function rebuild()
+				for _, b in pairs(buttons) do b:Destroy() end
+				table.clear(buttons)
+				for i, name in ipairs(options) do
+					local b = new("TextButton", {LayoutOrder = i, Size = UDim2.new(1, 0, 0, 27), Text = tostring(name), FontFace = sans(W_.Medium), TextSize = 11, AutoButtonColor = false, BorderSizePixel = 0, Parent = list}, {round(7)})
+					buttons[name] = b
+					b.MouseButton1Click:Connect(function()
+						if multi then
+							local nxt = table.clone(selected)
+							local at = table.find(nxt, name)
+							if at then table.remove(nxt, at) else table.insert(nxt, name) end
+							obj.Set(nxt)
+						else
+							list.Visible = false
+							obj.Set(name)
+						end
+					end)
+				end
+				paintDrop()
+			end
+			function obj.Refresh(newOptions)
+				options = table.clone(newOptions or {})
+				choose(table.clone(selected))
+				rebuild()
+			end
+			rebuild()
+			themed(paintDrop)
+			head.MouseButton1Click:Connect(function() list.Visible = not list.Visible end)
+			return register(o, obj)
+		end
+
+		function Sec:AddKeybind(o)
+			o = o or {}
+			local key = o.Default or Enum.KeyCode.F
+			local waiting = false
+			local box = row(32)
+			T{p = box, t = o.Title or "Keybind", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(1, -96, 1, 0)}
+			local b = new("TextButton", {Size = UDim2.fromOffset(88, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), Text = key.Name, FontFace = mono(W_.SemiBold), TextSize = 10.5, Tx = "text", Bg = "row", Tr = "rowTr", AutoButtonColor = false, BorderSizePixel = 0, Parent = box}, {round(7), stroke("line", 1, C.lineTr)})
+			local obj = {}
+			function obj.Get() return key end
+			function obj.Set(v)
+				if type(v) == "string" then
+					local ok, k = pcall(function() return Enum.KeyCode[v] end)
+					v = ok and k or nil
+				end
+				if typeof(v) ~= "EnumItem" then return end
+				key = v; b.Text = key.Name
+			end
+			b.MouseButton1Click:Connect(function() waiting = true; b.Text = "กดปุ่ม..." end)
+			bind(UIS.InputBegan, function(i, processed)
+				if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
+				if waiting then
+					waiting = false; obj.Set(i.KeyCode)
+				elseif not processed and i.KeyCode == key then
+					fire(o.Callback, key)
+				end
+			end)
+			return register(o, obj)
+		end
+
+		return Sec
+	end
+
+	local baseAddTab = Window.AddTab
+	function Window:AddTab(name, iconName)
+		local page = baseAddTab(self, name, iconName)
+		if not page.AddSection then
+			function page:AddSection(title, secIcon) return makeSection(page, title, secIcon) end
+		end
+		return page
+	end
+
+	function Window:AddGuide(gOpts)
+		if guideDone then return end
+		guideDone = true
+		gOpts = gOpts or {}
+		local name = gOpts.Name or "คู่มือ"
+		local page = self:AddTab(name, "book-open")
+		if X.Tabs[name] then X.Tabs[name].btn.LayoutOrder = 9998 end
+
+		local s1 = page:AddSection("เริ่มต้นใช้งาน", "info")
+		s1:AddParagraph("เปิด / ปิดหน้าต่าง", "กดปุ่ม " .. CFG.ToggleKey.Name .. " บนคีย์บอร์ด ส่วนมือถือให้ตั้ง FloatButton = true เพื่อให้มีปุ่มลอย")
+		s1:AddParagraph("เปลี่ยนหน้า", "แตะชื่อแท็บเพื่อสลับหน้า ถ้าแท็บถูกซ่อนตอนเลื่อนลง ให้เลื่อนกลับขึ้นด้านบน")
+		s1:AddParagraph("ปรับหน้าตา", "เปลี่ยนธีม ขนาด และรูปแบบยูไอได้ที่แท็บ Settings")
+
+		local s2 = page:AddSection("สำหรับคนเขียนสคริปต์", "keyboard")
+		s2:AddParagraph("1. โหลดไลบรารี", 'local Zenith = loadstring(game:HttpGet("ลิงก์ raw จาก GitHub"))()')
+		s2:AddParagraph("2. สร้างหน้าต่าง", 'local Window = Zenith:CreateWindow({ Name = "MyHub", Title = "MY HUB" })')
+		s2:AddParagraph("3. สร้างแท็บและกล่อง", 'local Tab = Window:AddTab("ทั่วไป", "home")\nlocal Box = Tab:AddSection("หลัก")')
+		s2:AddParagraph("ปุ่ม", 'Box:AddButton({ Title = "กดฉัน", Callback = function() end })')
+		s2:AddParagraph("สวิตช์", 'Box:AddToggle({ Title = "เปิดใช้", Default = false, Flag = "on", Callback = function(v) end })')
+		s2:AddParagraph("สไลเดอร์", 'Box:AddSlider({ Title = "ค่า", Min = 0, Max = 100, Default = 50, Callback = function(v) end })')
+		s2:AddParagraph("ตัวเลือก", 'Box:AddDropdown({ Title = "โหมด", Options = {"A", "B"}, Multi = false, Callback = function(v) end })')
+		s2:AddParagraph("ช่องกรอก / ปุ่มลัด", 'Box:AddInput({ Title = "ชื่อ", Callback = function(text) end })\nBox:AddKeybind({ Title = "ปุ่มลัด", Default = Enum.KeyCode.F, Callback = function() end })')
+		s2:AddParagraph("แจ้งเตือน", 'Window:Notify({ Title = "หัวข้อ", Content = "ข้อความ", Duration = 3 })')
+
+		local s3 = page:AddSection("บันทึกค่าและปัญหาที่พบบ่อย", "circle-help")
+		s3:AddParagraph("บันทึกค่า", "ใส่ Flag ที่ไม่ซ้ำกันให้แต่ละตัว แล้วใช้ Window:SaveConfig(\"ชื่อ\") และ Window:LoadConfig(\"ชื่อ\") ตัวรันต้องรองรับ writefile")
+		s3:AddParagraph("Callback ไม่ทำงานตอนเปิด", "ค่า Default จะไม่เรียก Callback เอง จะเรียกเมื่อผู้ใช้เปลี่ยนค่า หรือโหลดคอนฟิก")
+		s3:AddParagraph("โหลดไม่ขึ้น", "ตรวจว่าลิงก์เป็น raw.githubusercontent.com และ repo เป็นสาธารณะ แล้วดูข้อความสีแดงในคอนโซล (F9)")
+		return page
+	end
+end
+
 function Library:CreateWindow(opts)
 	opts = opts or {}
 	local CFG = {
@@ -353,6 +668,7 @@ function Library:CreateWindow(opts)
 					if type(a.showTabNames) == "boolean" then State.showTabNames = a.showTabNames end
 					if type(a.ambientOn) == "boolean" then State.ambientOn = a.ambientOn end
 					if type(a.textScale) == "number" and a.textScale == a.textScale then State.textScale = math.clamp(a.textScale, 0.85, 1.40) end
+					if a.layoutMode == "new" or a.layoutMode == "old" then State.layoutMode = a.layoutMode end
 				end
 			end
 		end)
@@ -370,7 +686,8 @@ function Library:CreateWindow(opts)
 				antiAfk = State.antiAfk,
 				autoRejoin = State.autoRejoin,
 				fpsBoost = State.fpsBoost,
-				uiScaleV2 = State.uiScaleV2V2,
+				uiScaleV2 = State.uiScaleV2,
+				layoutMode = State.layoutMode,
 				theme = ThemeName,
 				uiStyle = uiStyle,
 				showTabNames = showTabNames,
@@ -766,6 +1083,43 @@ function Library:CreateWindow(opts)
 		Position = UDim2.fromOffset(0, L.TOP + L.NAV), BackgroundTransparency = 1, ClipsDescendants = true, Parent = Inner,
 	})
 
+	-- Website Left Sidebar Layout (New: 880x560, Old: 700x450)
+	local _lay = {
+		cbs = {},
+		mode = (State.layoutMode == "old" or opts.Layout == "old") and "old" or "new",
+		sideW = 174,
+		newW = 880, newH = 560,
+		oldW = 700, oldH = 450,
+	}
+	_lay.side = new("Frame", {
+		Name = "LeftSidebar", ZIndex = 9,
+		Size = UDim2.new(0, _lay.sideW, 1, -(L.TOP + L.FOOT)),
+		Position = UDim2.fromOffset(0, L.TOP),
+		BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.86,
+		BorderSizePixel = 0, Visible = (_lay.mode == "new"), Parent = Inner,
+	})
+	_lay.sideLine = new("Frame", {
+		Size = UDim2.new(0, 1, 1, 0), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+		Bg = "divider", Tr = "divTr", BorderSizePixel = 0, Parent = _lay.side,
+	})
+	_lay.sideList = new("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 1, -54), Position = UDim2.fromOffset(0, 0),
+		BackgroundTransparency = 1, BorderSizePixel = 0,
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 2, ScrollBarImageTransparency = 0.82,
+		ScrollingDirection = Enum.ScrollingDirection.Y, Parent = _lay.side,
+	}, {
+		new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8)}),
+		new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}),
+	})
+	_lay.sideBottom = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 48), AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1),
+		BackgroundTransparency = 1, Parent = _lay.side,
+	}, {
+		new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8)}),
+		new("UIListLayout", {VerticalAlignment = Enum.VerticalAlignment.Bottom, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}),
+	})
+
 	local Foot = new("Frame", {
 		Name = "Footer", ZIndex = 9, Size = UDim2.new(1, 0, 0, L.FOOT),
 		AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1),
@@ -1052,6 +1406,7 @@ function Library:CreateWindow(opts)
 	local subPageLock = false
 	local navTweens = {}
 	local function setTabsHidden(hidden, force)
+		if _lay.mode == "new" then return end
 		if subPageLock and not force then hidden = true end
 		if tabsHidden == hidden then return end
 		tabsHidden = hidden
@@ -1081,19 +1436,98 @@ function Library:CreateWindow(opts)
 	end
 	themed(function(instant) paintTabs(instant) end)
 
-	local function layoutTabs()
-		for _, t in pairs(Tabs) do
-			if showTabNames then
-				t.btn.AutomaticSize = Enum.AutomaticSize.X
-				t.btn.Size = UDim2.fromOffset(0, 34)
-				t.lbl.Visible = true
+	local function layoutTabs(instant)
+		local isNew = (_lay.mode == "new")
+		if isNew then
+			local curW = showTabNames and _lay.sideW or 58
+			local sSz = UDim2.new(0, curW, 1, -(L.TOP + L.FOOT))
+			local cPos = UDim2.fromOffset(curW, L.TOP)
+			local cSz = UDim2.new(1, -curW, 1, -(L.TOP + L.FOOT))
+			if instant then
+				_lay.side.Size = sSz
+				Content.Position = cPos
+				Content.Size = cSz
 			else
+				tweenE(_lay.side, 0.24, {Size = sSz}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				tweenE(Content, 0.24, {Position = cPos, Size = cSz}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			end
+		end
+		for n, t in pairs(Tabs) do
+			local isSettings = (n == "Settings" or n == "ตั้งค่า" or t.pinBottom)
+			if isNew then
+				t.btn.Parent = isSettings and _lay.sideBottom or _lay.sideList
 				t.btn.AutomaticSize = Enum.AutomaticSize.None
-				t.btn.Size = UDim2.fromOffset(36, 34)
-				t.lbl.Visible = false
+				t.btn.Size = UDim2.new(1, 0, 0, 34)
+				t.lbl.Visible = showTabNames
+				local layBtn = t.btn:FindFirstChildOfClass("UIListLayout")
+				if layBtn then layBtn.HorizontalAlignment = showTabNames and Enum.HorizontalAlignment.Left or Enum.HorizontalAlignment.Center end
+				local pBtn = t.btn:FindFirstChildOfClass("UIPadding")
+				if pBtn then
+					pBtn.PaddingLeft = UDim.new(0, showTabNames and 12 or 0)
+					pBtn.PaddingRight = UDim.new(0, showTabNames and 10 or 0)
+				end
+			else
+				t.btn.Parent = NavScroll
+				local layBtn = t.btn:FindFirstChildOfClass("UIListLayout")
+				if layBtn then layBtn.HorizontalAlignment = Enum.HorizontalAlignment.Center end
+				local pBtn = t.btn:FindFirstChildOfClass("UIPadding")
+				if pBtn then
+					pBtn.PaddingLeft = UDim.new(0, 10)
+					pBtn.PaddingRight = UDim.new(0, 10)
+				end
+				if showTabNames then
+					t.btn.AutomaticSize = Enum.AutomaticSize.X
+					t.btn.Size = UDim2.fromOffset(0, 34)
+					t.lbl.Visible = true
+				else
+					t.btn.AutomaticSize = Enum.AutomaticSize.None
+					t.btn.Size = UDim2.fromOffset(36, 34)
+					t.lbl.Visible = false
+				end
 			end
 		end
 		paintTabs(true)
+	end
+	_lay.apply = function(mode, instant)
+		_lay.mode = (mode == "old") and "old" or "new"
+		State.layoutMode = _lay.mode
+		local isNew = (_lay.mode == "new")
+		L.W = isNew and _lay.newW or _lay.oldW
+		L.H = isNew and _lay.newH or _lay.oldH
+		local winSz = UDim2.fromOffset(L.W, L.H)
+		local curW = showTabNames and _lay.sideW or 58
+		local cPos = isNew and UDim2.fromOffset(curW, L.TOP) or UDim2.fromOffset(0, L.TOP + L.NAV)
+		local cSz = isNew and UDim2.new(1, -curW, 1, -(L.TOP + L.FOOT)) or UDim2.new(1, 0, 1, -(L.TOP + L.NAV + L.FOOT))
+		_lay.side.Visible = isNew
+		NavHolder.Visible = not isNew
+		if instant then
+			Root.Size = winSz
+			Inner.Size = winSz
+			Content.Position = cPos
+			Content.Size = cSz
+			if isNew then _lay.side.Size = UDim2.new(0, curW, 1, -(L.TOP + L.FOOT)) end
+		else
+			tweenE(Root, 0.28, {Size = winSz}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			tweenE(Inner, 0.28, {Size = winSz}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			tweenE(Content, 0.28, {Position = cPos, Size = cSz}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			if isNew then
+				tweenE(_lay.side, 0.26, {Size = UDim2.new(0, curW, 1, -(L.TOP + L.FOOT))}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			end
+		end
+		if not manualScaled then
+			local targetSc = CFG.AutoScale and autoScale() or CFG.Scale
+			if instant then
+				Scale.Scale = targetSc
+			else
+				tweenE(Scale, 0.24, {Scale = targetSc}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			end
+			notifyUiScaleLabels()
+		end
+		layoutTabs(instant)
+		if type(_lay.cbs) == "table" then
+			for _, fn in ipairs(_lay.cbs) do pcall(fn, _lay.mode) end
+		end
+		saveState()
 	end
 
 	local function reveal(btn)
@@ -2989,6 +3423,8 @@ function Library:CreateWindow(opts)
 	end
 	function Window:SetTheme(name) setTheme(name); State.theme = name; saveState() end
 	function Window:SetUIStyle(mode) applyStyle(mode); State.uiStyle = mode; saveState() end
+	function Window:SetLayout(mode) _lay.apply(mode) end
+	function Window:GetLayout() return _lay.mode end
 	function Window:SetShowTabNames(v) showTabNames = v and true or false; State.showTabNames = showTabNames; saveState(); layoutTabs() end
 	function Window:SetGlass(g) Glass = math.clamp(g, 0, 0.75); State.glass = Glass; saveState(); derive(); for _, fn in ipairs(reg) do pcall(fn, true) end end
 	function Window:SetTextScale(s) setTextScale(s) end
@@ -3461,7 +3897,7 @@ function Library:CreateWindow(opts)
 			while Gui.Parent do
 				if Root.Visible and not shaded and page.Holder.Visible then
 					local sec = math.floor(os.clock() - t0)
-					kpiTime.Text = string.format("%02d:%02d:%02d", sec // 3600, (sec // 60) % 60, sec % 60)
+					kpiTime.Text = string.format("%02d:%02d:%02d", math.floor(sec / 3600), math.floor(sec / 60) % 60, sec % 60)
 					local ok, ping = pcall(function() return StatsSvc.Network.ServerStatsItem["Data Ping"]:GetValue() end)
 					if ok and ping then
 						ping = math.floor(ping + 0.5)
@@ -3788,7 +4224,7 @@ function Library:CreateWindow(opts)
 		T{p = headBox, t = mOpts.Title or "เมนู", f = sans(W_.Bold), s = 18.5, c = "text", sz = UDim2.new(1, 0, 0, 22)}
 		T{p = headBox, t = mOpts.Subtitle or "รวมดีไซน์ปุ่มและคอนโทรลทั้งหมดอย่างละ 1 ชิ้น", f = sans(W_.Regular), s = 11.2, c = "mute", pos = UDim2.fromOffset(0, 22), sz = UDim2.new(1, 0, 0, 14)}
 
-		local cols = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = sc}, {
+		local cols = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = (_lay.mode == "old"), Parent = sc}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 16), VerticalAlignment = Enum.VerticalAlignment.Top, SortOrder = Enum.SortOrder.LayoutOrder}),
 		})
 		local leftCol = new("Frame", {LayoutOrder = 1, Size = UDim2.new(0.5, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = cols}, {
@@ -3853,7 +4289,7 @@ function Library:CreateWindow(opts)
 		end
 
 		local function hairline(parent, order)
-			return new("Frame", {LayoutOrder = order, Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.955, BorderSizePixel = 0, Parent = parent})
+			return new("Frame", {LayoutOrder = order, Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = parent})
 		end
 
 		-- LEFT CARD: Controls (1 Toggle, 1 Slider, 1 Keybind, 1 Color Swatch)
@@ -4269,6 +4705,247 @@ function Library:CreateWindow(opts)
 		sBtn.MouseButton1Click:Connect(function() openCardModal(false) end)
 		mpBtn.MouseButton1Click:Connect(function() openCardModal(true) end)
 
+		-- NEW LAYOUT: Website-style Functions tab (Automation, Visuals, Pickers & Actions, Custom Target — NO Status row)
+		local newWrap = new("Frame", {
+			LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1, Visible = (_lay.mode == "new"), Parent = sc,
+		}, {
+			new("UIListLayout", {Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder}),
+		})
+		do
+			local nCols = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = newWrap}, {
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 14), VerticalAlignment = Enum.VerticalAlignment.Top, SortOrder = Enum.SortOrder.LayoutOrder}),
+			})
+			local nLeft = new("Frame", {LayoutOrder = 1, Size = UDim2.new(0.5, -7, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = nCols}, {
+				new("UIListLayout", {Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder}),
+			})
+			local nRight = new("Frame", {LayoutOrder = 2, Size = UDim2.new(0.5, -7, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = nCols}, {
+				new("UIListLayout", {Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder}),
+			})
+
+			local function mkSwRow(parent, order, label, initOn, onChange)
+				local val = initOn == true
+				local row = new("TextButton", {LayoutOrder = order, Size = UDim2.new(1, 0, 0, 31), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = parent})
+				T{p = row, t = label, f = sans(W_.Medium), s = 11.2, c = "text", sz = UDim2.new(1, -48, 1, 0)}
+				local pill = new("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(36, 19), BackgroundColor3 = val and C.accent or rgb(255, 255, 255), BackgroundTransparency = val and 0 or 0.90, BorderSizePixel = 0, Parent = row}, {round("full"), stroke("line", 1, val and 0.65 or C.lineTr)})
+				local knob = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = val and UDim2.new(0, 19, 0.5, 0) or UDim2.new(0, 2, 0.5, 0), Size = UDim2.fromOffset(15, 15), BackgroundColor3 = val and C.accentFg or C.text, BorderSizePixel = 0, Parent = pill}, {round("full")})
+				local function paintSw(inst)
+					local bg = val and C.accent or rgb(255, 255, 255)
+					local bgTr = val and 0 or 0.90
+					local kPos = val and UDim2.new(0, 19, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+					local kCol = val and C.accentFg or C.text
+					if inst then
+						pill.BackgroundColor3 = bg; pill.BackgroundTransparency = bgTr; knob.Position = kPos; knob.BackgroundColor3 = kCol
+					else
+						tween(pill, 0.14, {BackgroundColor3 = bg, BackgroundTransparency = bgTr})
+						tween(knob, 0.14, {Position = kPos, BackgroundColor3 = kCol})
+					end
+				end
+				row.MouseButton1Click:Connect(function()
+					val = not val
+					paintSw(false)
+					if onChange then pcall(onChange, val) end
+				end)
+				themed(function() paintSw(true) end)
+				return function() return val end
+			end
+
+			local function mkSlRow(parent, order, label, minV, maxV, initV, suffix)
+				local val = math.clamp(initV, minV, maxV)
+				local box = new("Frame", {LayoutOrder = order, Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Parent = parent})
+				T{p = box, t = label, f = sans(W_.Medium), s = 11.0, c = "text", sz = UDim2.new(1, -60, 0, 18)}
+				local vTag = new("Frame", {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.fromOffset(44, 17), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = box}, {round(5)})
+				local vLbl = T{p = vTag, t = tostring(val) .. (suffix or ""), f = mono(W_.SemiBold), s = 9.6, c = "text", xa = Enum.TextXAlignment.Center}
+				local track = new("TextButton", {Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 0, 10), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = box})
+				local bar = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.88, BorderSizePixel = 0, Parent = track}, {round("full")})
+				local fill = new("Frame", {Size = UDim2.fromScale((val - minV) / math.max(1, maxV - minV), 1), BackgroundColor3 = C.accent, BorderSizePixel = 0, Parent = bar}, {round("full")})
+				local dot = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale((val - minV) / math.max(1, maxV - minV), 0.5), Size = UDim2.fromOffset(11, 11), BackgroundColor3 = C.accent, BorderSizePixel = 0, Parent = bar}, {round("full")})
+				local dragging = false
+				local function setAt(px)
+					local rel = math.clamp((px - bar.AbsolutePosition.X) / math.max(1, bar.AbsoluteSize.X), 0, 1)
+					val = math.floor(minV + rel * (maxV - minV) + 0.5)
+					local f = (val - minV) / math.max(1, maxV - minV)
+					fill.Size = UDim2.fromScale(f, 1)
+					dot.Position = UDim2.fromScale(f, 0.5)
+					vLbl.Text = tostring(val) .. (suffix or "")
+				end
+				track.InputBegan:Connect(function(inp)
+					if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+						dragging = true; setAt(inp.Position.X)
+					end
+				end)
+				UIS.InputChanged:Connect(function(inp)
+					if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+						setAt(inp.Position.X)
+					end
+				end)
+				UIS.InputEnded:Connect(function(inp)
+					if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then dragging = false end
+				end)
+				themed(function() fill.BackgroundColor3 = C.accent; dot.BackgroundColor3 = C.accent end)
+			end
+
+			-- LEFT 1: Automation
+			local autoBody = makeSecM(nLeft, 1, "zap", "Automation")
+			mkSwRow(autoBody, 1, "ทำของ", true)
+			hairline(autoBody, 2)
+			mkSwRow(autoBody, 3, "Auto Farm", true)
+			hairline(autoBody, 4)
+			mkSwRow(autoBody, 5, "Auto Collect", false)
+			hairline(autoBody, 6)
+			mkSwRow(autoBody, 7, "Safe Mode", false)
+			hairline(autoBody, 8)
+			mkSlRow(autoBody, 9, "WalkSpeed", 16, 100, 24, "")
+			mkSlRow(autoBody, 10, "Farm Range", 0, 100, 65, "%")
+
+			-- LEFT 2: Visuals
+			local visBody = makeSecM(nLeft, 2, "eye", "Visuals")
+			mkSwRow(visBody, 1, "Player ESP", false)
+			hairline(visBody, 2)
+			local swRow = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 31), BackgroundTransparency = 1, Parent = visBody})
+			T{p = swRow, t = "Highlight Color", f = sans(W_.Medium), s = 11.2, c = "text", sz = UDim2.new(1, -44, 1, 0)}
+			local swPalette = {rgb(229, 231, 235), rgb(96, 165, 250), rgb(52, 211, 153), rgb(251, 146, 60), rgb(192, 132, 252), rgb(248, 113, 113)}
+			local swIdx = 1
+			local swBtn = new("TextButton", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(30, 18), BackgroundColor3 = swPalette[swIdx], Text = "", AutoButtonColor = false, BorderSizePixel = 0, Parent = swRow}, {round(5), stroke("line", 1, 0.5)})
+			swBtn.MouseButton1Click:Connect(function()
+				swIdx = (swIdx % #swPalette) + 1
+				tween(swBtn, 0.14, {BackgroundColor3 = swPalette[swIdx]})
+			end)
+
+			-- RIGHT 1: Pickers & Actions
+			local paBody = makeSecM(nRight, 1, "mouse-pointer-click", "Pickers & Actions")
+			local function mkPickRow(parent, order, label, initText, onClick)
+				local row = new("Frame", {LayoutOrder = order, Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Parent = parent})
+				T{p = row, t = label, f = sans(W_.Medium), s = 11.1, c = "text", sz = UDim2.new(0.46, 0, 1, 0)}
+				local btn = new("TextButton", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0.52, 0, 0, 26), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.94, Text = "", AutoButtonColor = false, BorderSizePixel = 0, Parent = row}, {round(7), stroke("line", 1, C.lineTr)})
+				local lbl = T{p = btn, t = initText, f = sans(W_.Medium), s = 10.4, c = "text", pos = UDim2.fromOffset(9, 0), sz = UDim2.new(1, -24, 1, 0)}
+				lbl.TextTruncate = Enum.TextTruncate.AtEnd
+				icon(btn, "chevron-down", 10, "sub", UDim2.new(1, -8, 0.5, 0), Vector2.new(1, 0.5))
+				btn.MouseButton1Click:Connect(function() if onClick then onClick(lbl) end end)
+				return lbl
+			end
+			mkPickRow(paBody, 1, "Preset (Single)", "Balanced", function() openCardModal(false) end)
+			hairline(paBody, 2)
+			mkPickRow(paBody, 3, "Targets (Multi)", "2 Selected", function() openCardModal(true) end)
+			hairline(paBody, 4)
+			local kbRow = new("Frame", {LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Parent = paBody})
+			T{p = kbRow, t = "Keybind", f = sans(W_.Medium), s = 11.1, c = "text", sz = UDim2.new(0.5, 0, 1, 0)}
+			local kbBtn = new("TextButton", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(82, 24), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.58, Text = "RightShift", FontFace = mono(W_.SemiBold), TextSize = 9.8, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = kbRow}, {round(6), stroke("line", 1, C.lineTr)})
+			local kbListening = false
+			kbBtn.MouseButton1Click:Connect(function()
+				if kbListening then return end
+				kbListening = true; kbBtn.Text = "..."
+				local c; c = UIS.InputBegan:Connect(function(inp)
+					if inp.UserInputType == Enum.UserInputType.Keyboard then
+						kbBtn.Text = inp.KeyCode.Name; kbListening = false; c:Disconnect()
+					end
+				end)
+			end)
+			local actRow = new("Frame", {LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, Parent = paBody}, {
+				new("UIPadding", {PaddingTop = UDim.new(0, 4)}),
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}),
+			})
+			local startBtn = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), BackgroundColor3 = C.accent, Text = (lang == "th") and "เริ่มทำงาน" or "Start", FontFace = sans(W_.Bold), TextSize = 11, TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = actRow}, {round(8)})
+			local stopBtn = new("TextButton", {Size = UDim2.new(0.5, -4, 1, 0), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.94, Text = (lang == "th") and "หยุด" or "Stop", FontFace = sans(W_.SemiBold), TextSize = 11, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = actRow}, {round(8), stroke("line", 1, C.lineTr)})
+			themed(function() startBtn.BackgroundColor3 = C.accent; startBtn.TextColor3 = C.accentFg end)
+			mkBounce(startBtn); mkBounce(stopBtn)
+			startBtn.MouseButton1Click:Connect(function() notify{Title = "ZENITH", Content = (lang == "th") and "เริ่มทำงานแล้ว" or "Started", Type = "success", Duration = 1.8} end)
+			stopBtn.MouseButton1Click:Connect(function() notify{Title = "ZENITH", Content = (lang == "th") and "หยุดทำงานแล้ว" or "Stopped", Type = "info", Duration = 1.8} end)
+
+			-- RIGHT 2: Custom Target (NO Status row)
+			local ctBody = makeSecM(nRight, 2, "plus", "Custom Target")
+			local ctRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = ctBody})
+			local ctIn = new("TextBox", {
+				Size = UDim2.new(1, -74, 1, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.58,
+				Text = "", PlaceholderText = (lang == "th") and "ชื่อเป้าหมาย..." or "Target name...",
+				ClearTextOnFocus = false, FontFace = sans(W_.Medium), TextSize = 10.6, Tx = "text",
+				TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = ctRow,
+			}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)})})
+			paint(ctIn, "PlaceholderColor3", "mute")
+			local ctAdd = new("TextButton", {
+				AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(66, 30),
+				BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.92,
+				Text = (lang == "th") and "+ เพิ่ม" or "+ Add", FontFace = sans(W_.SemiBold), TextSize = 10.4,
+				Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = ctRow,
+			}, {round(7), stroke("line", 1, C.lineTr)})
+			mkBounce(ctAdd)
+			local ctChips = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = ctBody}, {
+				new("UIPadding", {PaddingTop = UDim.new(0, 4)}),
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Wraps = true, Padding = UDim.new(0, 5)}),
+			})
+			local function addTargetChip(nm)
+				nm = tostring(nm or ""):gsub("^%s+", ""):gsub("%s+$", "")
+				if nm == "" then return end
+				local chip = new("TextButton", {Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = C.accent, BackgroundTransparency = 0.86, Text = nm .. "  ×", FontFace = sans(W_.Medium), TextSize = 9.8, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = ctChips}, {
+					round("full"), stroke("accent", 1, 0.55), new("UIPadding", {PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9)}),
+				})
+				chip.MouseButton1Click:Connect(function() chip:Destroy() end)
+			end
+			ctAdd.MouseButton1Click:Connect(function()
+				local nm = ctIn.Text:gsub("^%s+", ""):gsub("%s+$", "")
+				if nm == "" then return end
+				addTargetChip(nm); ctIn.Text = ""
+				notify{Title = (lang == "th") and "เพิ่มเป้าหมายแล้ว" or "Target Added", Content = nm, Type = "success", Duration = 1.6}
+			end)
+
+			table.insert(langCallbacks, function()
+				if unloaded or not newWrap.Parent then return end
+				startBtn.Text = (lang == "th") and "เริ่มทำงาน" or "Start"
+				stopBtn.Text = (lang == "th") and "หยุด" or "Stop"
+				ctIn.PlaceholderText = (lang == "th") and "ชื่อเป้าหมาย..." or "Target name..."
+				ctAdd.Text = (lang == "th") and "+ เพิ่ม" or "+ Add"
+			end)
+
+			-- RIGHT 3: Buttons & Segmented (all original showcase controls in clean 2-col split)
+			local bsBody = makeSecM(nRight, 3, "sparkles", "Buttons & Segmented")
+			local bsRow1 = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = bsBody}, {
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7)}),
+			})
+			local priB = new("TextButton", {Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = C.accent, Text = "Primary", FontFace = sans(W_.Bold), TextSize = 10.6, TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = bsRow1}, {round(7)})
+			local secB = new("TextButton", {Size = UDim2.new(0.5, -3.5, 1, 0), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.94, Text = "Secondary", FontFace = sans(W_.SemiBold), TextSize = 10.6, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = bsRow1}, {round(7), stroke("line", 1, C.lineTr)})
+			themed(function() priB.BackgroundColor3 = C.accent; priB.TextColor3 = C.accentFg end)
+			mkBounce(priB); mkBounce(secB)
+			priB.MouseButton1Click:Connect(function() notify{Title = "Primary", Content = (lang == "th") and "กดปุ่ม Primary แล้ว" or "Primary clicked", Type = "success", Duration = 1.6} end)
+			secB.MouseButton1Click:Connect(function() notify{Title = "Secondary", Content = (lang == "th") and "กดปุ่ม Secondary แล้ว" or "Secondary clicked", Type = "info", Duration = 1.6} end)
+
+			local segModes = {"Fast", "Balanced", "Safe"}
+			local segIdx = 2
+			local segFrame = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62, BorderSizePixel = 0, Parent = bsBody}, {
+				round(7), stroke("line", 1, C.lineTr),
+				new("UIPadding", {PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 2), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2)}),
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 2)}),
+			})
+			local segBtns = {}
+			local function paintSeg()
+				for idx, b in ipairs(segBtns) do
+					local on = (idx == segIdx)
+					tween(b, 0.14, {BackgroundTransparency = on and 0.86 or 1, TextColor3 = on and C.text or C.sub})
+				end
+			end
+			for idx, lbl in ipairs(segModes) do
+				local b = new("TextButton", {
+					LayoutOrder = idx, Size = UDim2.new(0.333, -1.5, 1, 0),
+					BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = (idx == segIdx) and 0.86 or 1,
+					Text = lbl, FontFace = sans(W_.SemiBold), TextSize = 9.8,
+					Tx = (idx == segIdx) and "text" or "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = segFrame,
+				}, {round(5)})
+				segBtns[idx] = b
+				b.MouseButton1Click:Connect(function() segIdx = idx; paintSeg() end)
+			end
+
+			local modBtn = new("TextButton", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.94, Text = (lang == "th") and "เปิด Modal Picker (Multi)" or "Open Modal Picker (Multi)", FontFace = sans(W_.SemiBold), TextSize = 10.2, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = bsBody}, {round(7), stroke("line", 1, C.lineTr)})
+			mkBounce(modBtn)
+			modBtn.MouseButton1Click:Connect(function() openCardModal(true) end)
+			table.insert(langCallbacks, function() if modBtn.Parent then modBtn.Text = (lang == "th") and "เปิด Modal Picker (Multi)" or "Open Modal Picker (Multi)" end end)
+		end
+
+		table.insert(_lay.cbs, function(mode)
+			if unloaded or not sc.Parent then return end
+			local isN = (mode == "new")
+			newWrap.Visible = isN
+			cols.Visible = not isN
+		end)
+
 		return page
 	end
 
@@ -4294,6 +4971,21 @@ function Library:CreateWindow(opts)
 		local headBox = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Parent = sc})
 		T{p = headBox, t = sOpts.Title or "Settings", f = sans(W_.Bold), s = 18.5, c = "text", sz = UDim2.new(1, 0, 0, 22)}
 		T{p = headBox, t = sOpts.Subtitle or "Themes, interface style & configuration", f = sans(W_.Regular), s = 11.2, c = "mute", pos = UDim2.fromOffset(0, 22), sz = UDim2.new(1, 0, 0, 14)}
+		do
+			local hdrLang = new("Frame", {
+				Size = UDim2.fromOffset(92, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+				BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.60, BorderSizePixel = 0, Parent = headBox,
+			}, {round(8), stroke("line", 1, C.lineTr)})
+			local hEN = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = (lang == "en") and 0.86 or 1, Text = "EN", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = (lang == "en") and "text" or "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = hdrLang}, {round(6)})
+			local hTH = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.new(0.5, 0, 0, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = (lang == "th") and 0.86 or 1, Text = "ไทย", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = (lang == "th") and "text" or "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = hdrLang}, {round(6)})
+			table.insert(langCallbacks, function()
+				local isTH = (lang == "th")
+				tween(hEN, 0.14, {BackgroundTransparency = isTH and 1 or 0.86, TextColor3 = isTH and C.sub or C.text})
+				tween(hTH, 0.14, {BackgroundTransparency = isTH and 0.86 or 1, TextColor3 = isTH and C.text or C.sub})
+			end)
+			hEN.MouseButton1Click:Connect(function() setLanguage("en") end)
+			hTH.MouseButton1Click:Connect(function() setLanguage("th") end)
+		end
 
 		local cols = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = sc}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 16), VerticalAlignment = Enum.VerticalAlignment.Top, SortOrder = Enum.SortOrder.LayoutOrder}),
@@ -4380,9 +5072,9 @@ function Library:CreateWindow(opts)
 
 		-- LEFT 1: 4 Animated Theme Cards (2x2 Grid)
 		local thBody = makeSecS(leftCol, 1, "palette", "Themes")
-		local thGrid = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 127), BackgroundTransparency = 1, Parent = thBody}, {
-			new("UIPadding", {PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 3), PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 3)}),
-			new("UIGridLayout", {CellSize = UDim2.new(0.5, -5, 0, 35), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder}),
+		local thGrid = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 86), BackgroundTransparency = 1, Parent = thBody}, {
+			new("UIPadding", {PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2), PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 2)}),
+			new("UIGridLayout", {CellSize = UDim2.new(0.333, -6, 0, 36), CellPadding = UDim2.fromOffset(7, 7), SortOrder = Enum.SortOrder.LayoutOrder}),
 		})
 		local themeDefs = {
 			{name = "Classic", dot = rgb(229, 231, 235)},
@@ -4428,6 +5120,22 @@ function Library:CreateWindow(opts)
 
 		-- LEFT 2: Interface & Layout
 		local uiBody = makeSecS(leftCol, 2, "sliders-horizontal", "Interface")
+		local lyRow = new("Frame", {LayoutOrder = 0, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Parent = uiBody})
+		T{p = lyRow, t = (lang == "th") and "รูปแบบ UI" or "UI Layout", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.45, 0, 1, 0)}
+		local lySeg = new("Frame", {Size = UDim2.fromOffset(118, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, BorderSizePixel = 0, Parent = lyRow}, {round(7), stroke("line", 1, C.lineTr)})
+		local isNewInit = (_lay.mode == "new")
+		local bLyNew = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = isNewInit and 0.88 or 1, Text = (lang == "th") and "ใหม่" or "New", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = isNewInit and "text" or "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = lySeg}, {round(5)})
+		local bLyOld = new("TextButton", {Size = UDim2.new(0.5, -2, 1, -4), Position = UDim2.new(0.5, 0, 0, 2), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = isNewInit and 1 or 0.88, Text = (lang == "th") and "เก่า" or "Old", FontFace = sans(W_.SemiBold), TextSize = 10, Tx = isNewInit and "sub" or "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = lySeg}, {round(5)})
+		bLyNew.MouseButton1Click:Connect(function()
+			_lay.apply("new")
+			tween(bLyNew, 0.14, {BackgroundTransparency = 0.88, TextColor3 = C.text})
+			tween(bLyOld, 0.14, {BackgroundTransparency = 1, TextColor3 = C.sub})
+		end)
+		bLyOld.MouseButton1Click:Connect(function()
+			_lay.apply("old")
+			tween(bLyOld, 0.14, {BackgroundTransparency = 0.88, TextColor3 = C.text})
+			tween(bLyNew, 0.14, {BackgroundTransparency = 1, TextColor3 = C.sub})
+		end)
 		local stRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Parent = uiBody})
 		T{p = stRow, t = "Top Style", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.45, 0, 1, 0)}
 		local stSeg = new("Frame", {Size = UDim2.fromOffset(118, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.65, BorderSizePixel = 0, Parent = stRow}, {round(7), stroke("line", 1, C.lineTr)})
@@ -4513,8 +5221,371 @@ function Library:CreateWindow(opts)
 			end)
 		end
 
-		-- RIGHT 1: Ultra-Simple Config Manager (Create / Select / Save / Delete / Delete All — Auto-Load built in)
+		-- RIGHT 1: Config Manager (Website-style Card List + Inline Create Drawer for "new", Classic for "old")
 		local cfgBody = makeSecS(rightCol, 1, "book-open", "Configuration")
+		local newCfgWrap = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = (_lay.mode == "new"), Parent = cfgBody}, {
+			new("UIListLayout", {Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder}),
+		})
+		local oldCfgWrap = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = (_lay.mode == "old"), Parent = cfgBody}, {
+			new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}),
+		})
+		table.insert(_lay.cbs, function(mode)
+			if unloaded or not cfgBody.Parent then return end
+			local isN = (mode == "new")
+			newCfgWrap.Visible = isN
+			oldCfgWrap.Visible = not isN
+		end)
+
+		do
+			local function cleanCfgName(raw)
+				local s = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
+				s = s:gsub("[%c\\/:*?\"<>|]+", "_")
+				return s
+			end
+			local function readCfgTheme(nm)
+				if not fsOK then return ThemeName end
+				local p = cfgPath(nm)
+				if not isfile(p) then
+					local flat = "ZenithLite_" .. SAFE_NAME .. "_" .. nm .. ".json"
+					if isfile(flat) then p = flat else return ThemeName end
+				end
+				local ok, data = pcall(function() return HttpService:JSONDecode(readfile(p)) end)
+				if ok and type(data) == "table" and type(data.theme) == "string" and THEMES[data.theme] then
+					return data.theme
+				end
+				return ThemeName
+			end
+			local function collectProfiles()
+				local seen, out = {}, {}
+				local function addP(nm)
+					nm = cleanCfgName(nm)
+					if nm ~= "" and not seen[nm] then seen[nm] = true; table.insert(out, nm) end
+				end
+				if type(listConfigs) == "function" then
+					local ok, list = pcall(listConfigs)
+					if ok and type(list) == "table" then for _, nm in ipairs(list) do addP(nm) end end
+				end
+				if fsOK and type(State.knownConfigs) == "table" then
+					for nm, _ in pairs(State.knownConfigs) do
+						local cn = cleanCfgName(nm)
+						local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cn .. ".json"
+						if isfile(cfgPath(cn)) or isfile(flatPath) then addP(cn) end
+					end
+				end
+				if State.autoloadFile and State.autoloadFile ~= "" and fsOK then
+					local cn = cleanCfgName(State.autoloadFile)
+					local flatPath = "ZenithLite_" .. SAFE_NAME .. "_" .. cn .. ".json"
+					if isfile(cfgPath(cn)) or isfile(flatPath) then addP(cn) end
+				end
+				table.sort(out)
+				return out
+			end
+
+			local nProfiles = collectProfiles()
+			local nActive = (State.autoloadFile and State.autoloadFile ~= "" and fsOK and (isfile(cfgPath(State.autoloadFile)) or isfile("ZenithLite_" .. SAFE_NAME .. "_" .. cleanCfgName(State.autoloadFile) .. ".json"))) and cleanCfgName(State.autoloadFile) or nProfiles[1]
+			local nThemePick = ThemeName
+			local nConfirmDel = false
+			local nDrawerOpen = false
+			local nImportOpen = false
+
+			local THEME_DOTS = {
+				Classic = rgb(229, 231, 235),
+				Halloween = rgb(251, 146, 60),
+				Christmas = rgb(245, 200, 92),
+				Hacker = rgb(34, 197, 94),
+				Xianxia = rgb(214, 174, 88),
+			}
+			local THEME_ORDER = {"Classic", "Halloween", "Christmas", "Hacker", "Xianxia"}
+
+			-- Top Row: label + accent "+ สร้างไฟล์" button
+			local topRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, Parent = newCfgWrap})
+			local savedLbl = T{p = topRow, t = (lang == "th") and "เลือกไฟล์โปรไฟล์" or "Saved profiles", f = sans(W_.Medium), s = 10.6, c = "sub", sz = UDim2.new(1, -94, 1, 0)}
+			local togCreateB = new("TextButton", {
+				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(82, 24),
+				BackgroundColor3 = C.accent, Text = (lang == "th") and "+ สร้างไฟล์" or "+ Create",
+				FontFace = sans(W_.Bold), TextSize = 9.8, TextColor3 = C.accentFg,
+				AutoButtonColor = false, BorderSizePixel = 0, Parent = topRow,
+			}, {round(7)})
+			themed(function() togCreateB.BackgroundColor3 = C.accent; togCreateB.TextColor3 = C.accentFg end)
+			mkBounce(togCreateB)
+
+			-- Collapsible Inline Create Drawer
+			local drawer = new("Frame", {
+				LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62,
+				BorderSizePixel = 0, Visible = false, Parent = newCfgWrap,
+			}, {
+				round(9), stroke("line", 1, C.lineTr),
+				new("UIPadding", {PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}),
+				new("UIListLayout", {Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder}),
+			})
+			local dName = new("TextBox", {
+				LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 28),
+				BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.94,
+				Text = "", PlaceholderText = (lang == "th") and "ตั้งชื่อไฟล์ใหม่..." or "Config name...",
+				ClearTextOnFocus = false, FontFace = sans(W_.Medium), TextSize = 10.6, Tx = "text",
+				TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = drawer,
+			}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9)})})
+			paint(dName, "PlaceholderColor3", "mute")
+
+			local chipWrap = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 54), BackgroundTransparency = 1, Parent = drawer}, {
+				new("UIGridLayout", {CellSize = UDim2.new(0.333, -4, 0, 24), CellPadding = UDim2.fromOffset(5, 5), SortOrder = Enum.SortOrder.LayoutOrder}),
+			})
+			local chipRefs = {}
+			local function paintChips()
+				for tName, ref in pairs(chipRefs) do
+					local on = (tName == nThemePick)
+					ref.btn.BackgroundTransparency = on and 0.84 or 0.95
+					ref.st.Color = on and (THEME_DOTS[tName] or C.accent) or C.line
+					ref.st.Transparency = on and 0.25 or C.lineTr
+				end
+			end
+			for i, tName in ipairs(THEME_ORDER) do
+				local cb = new("TextButton", {
+					LayoutOrder = i, BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.95,
+					Text = "", AutoButtonColor = false, BorderSizePixel = 0, ClipsDescendants = true, Parent = chipWrap,
+				}, {round("full")})
+				local cst = new("UIStroke", {Color = C.line, Thickness = 1, Transparency = C.lineTr, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = cb})
+				new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(7, 7), BackgroundColor3 = THEME_DOTS[tName] or C.accent, BorderSizePixel = 0, Parent = cb}, {round("full")})
+				local cl = T{p = cb, t = tName, f = sans(W_.Medium), s = 9.2, c = "text", pos = UDim2.fromOffset(19, 0), sz = UDim2.new(1, -24, 1, 0)}
+				cl.TextTruncate = Enum.TextTruncate.AtEnd
+				chipRefs[tName] = {btn = cb, st = cst}
+				cb.MouseButton1Click:Connect(function() nThemePick = tName; paintChips() end)
+			end
+			paintChips()
+
+			local dAct = new("Frame", {LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 27), BackgroundTransparency = 1, Parent = drawer}, {
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6)}),
+			})
+			local dCreateB = new("TextButton", {Size = UDim2.new(0.5, -3, 1, 0), BackgroundColor3 = C.accent, Text = (lang == "th") and "สร้างเลย" or "Create", FontFace = sans(W_.Bold), TextSize = 10.2, TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = dAct}, {round(7)})
+			local dCancelB = new("TextButton", {Size = UDim2.new(0.5, -3, 1, 0), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.94, Text = (lang == "th") and "ยกเลิก" or "Cancel", FontFace = sans(W_.Medium), TextSize = 10.2, Tx = "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = dAct}, {round(7), stroke("line", 1, C.lineTr)})
+			themed(function() dCreateB.BackgroundColor3 = C.accent; dCreateB.TextColor3 = C.accentFg end)
+			mkBounce(dCreateB); mkBounce(dCancelB)
+
+			-- Card List
+			local nList = new("ScrollingFrame", {
+				LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 128),
+				BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.72,
+				BorderSizePixel = 0, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+				ScrollBarThickness = 3, ScrollBarImageColor3 = Color3.new(1, 1, 1), ScrollBarImageTransparency = 0.80,
+				Parent = newCfgWrap,
+			}, {
+				round(9), stroke("line", 1, C.lineTr),
+				new("UIPadding", {PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5), PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5)}),
+				new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}),
+			})
+
+			-- 3-button Action Row: Load | Save | Delete
+			local actRow = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 29), BackgroundTransparency = 1, Parent = newCfgWrap}, {
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6)}),
+			})
+			local nLoadB = new("TextButton", {Size = UDim2.new(0.333, -4, 1, 0), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.92, Text = (lang == "th") and "โหลด" or "Load", FontFace = sans(W_.SemiBold), TextSize = 10.4, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = actRow}, {round(7), stroke("line", 1, C.lineTr)})
+			local nSaveB = new("TextButton", {Size = UDim2.new(0.333, -4, 1, 0), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.92, Text = (lang == "th") and "บันทึก" or "Save", FontFace = sans(W_.SemiBold), TextSize = 10.4, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, Parent = actRow}, {round(7), stroke("line", 1, C.lineTr)})
+			local nDelB = new("TextButton", {Size = UDim2.new(0.334, -4, 1, 0), BackgroundColor3 = rgb(248, 113, 113), BackgroundTransparency = 0.90, Text = (lang == "th") and "ลบ" or "Delete", FontFace = sans(W_.SemiBold), TextSize = 10.4, TextColor3 = rgb(248, 113, 113), AutoButtonColor = false, BorderSizePixel = 0, Parent = actRow}, {round(7), stroke(rgb(248, 113, 113), 1, 0.68)})
+			mkBounce(nLoadB); mkBounce(nSaveB); mkBounce(nDelB)
+
+			-- Auto-load toggle row
+			local alRow = new("TextButton", {LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Parent = newCfgWrap})
+			local alLbl = T{p = alRow, t = (lang == "th") and "โหลดอัตโนมัติ" or "Auto-load selected", f = sans(W_.Medium), s = 10.8, c = "text", sz = UDim2.new(1, -46, 1, 0)}
+			local alOn = (State.autoload == true)
+			local alPill = new("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(36, 19), BackgroundColor3 = alOn and C.accent or rgb(255, 255, 255), BackgroundTransparency = alOn and 0 or 0.90, BorderSizePixel = 0, Parent = alRow}, {round("full"), stroke("line", 1, alOn and 0.65 or C.lineTr)})
+			local alKnob = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = alOn and UDim2.new(0, 19, 0.5, 0) or UDim2.new(0, 2, 0.5, 0), Size = UDim2.fromOffset(15, 15), BackgroundColor3 = alOn and C.accentFg or C.text, BorderSizePixel = 0, Parent = alPill}, {round("full")})
+			local function paintAL()
+				local bg = alOn and C.accent or rgb(255, 255, 255)
+				tween(alPill, 0.14, {BackgroundColor3 = bg, BackgroundTransparency = alOn and 0 or 0.90})
+				tween(alKnob, 0.14, {Position = alOn and UDim2.new(0, 19, 0.5, 0) or UDim2.new(0, 2, 0.5, 0), BackgroundColor3 = alOn and C.accentFg or C.text})
+			end
+			themed(function() paintAL() end)
+
+			-- Export / Import ZUI1 code buttons
+			local codeRow = new("Frame", {LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, Parent = newCfgWrap}, {
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 6)}),
+			})
+			local nExpB = new("TextButton", {LayoutOrder = 1, Size = UDim2.fromOffset(82, 24), BackgroundTransparency = 1, Text = (lang == "th") and "คัดลอกโค้ด" or "Copy Code", FontFace = sans(W_.Medium), TextSize = 9.8, Tx = "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = codeRow}, {round(6), stroke("line", 1, C.lineTr)})
+			local nImpB = new("TextButton", {LayoutOrder = 2, Size = UDim2.fromOffset(82, 24), BackgroundTransparency = 1, Text = (lang == "th") and "นำเข้าโค้ด" or "Import Code", FontFace = sans(W_.Medium), TextSize = 9.8, Tx = "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = codeRow}, {round(6), stroke("line", 1, C.lineTr)})
+
+			-- Inline Import Code Drawer
+			local impBox = new("Frame", {
+				LayoutOrder = 7, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62,
+				BorderSizePixel = 0, Visible = false, Parent = newCfgWrap,
+			}, {
+				round(9), stroke("line", 1, C.lineTr),
+				new("UIPadding", {PaddingTop = UDim.new(0, 7), PaddingBottom = UDim.new(0, 7), PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7)}),
+				new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}),
+			})
+			local impIn = new("TextBox", {
+				LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 28),
+				BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.94,
+				Text = "", PlaceholderText = "ZUI1:...", ClearTextOnFocus = false,
+				FontFace = mono(W_.Medium), TextSize = 9.6, Tx = "text",
+				TextXAlignment = Enum.TextXAlignment.Left, BorderSizePixel = 0, Parent = impBox,
+			}, {round(7), stroke("line", 1, C.lineTr), new("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})})
+			paint(impIn, "PlaceholderColor3", "mute")
+			local impAct = new("Frame", {LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, Parent = impBox}, {
+				new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6)}),
+			})
+			local impGo = new("TextButton", {Size = UDim2.new(0.5, -3, 1, 0), BackgroundColor3 = C.accent, Text = (lang == "th") and "นำเข้า" or "Import", FontFace = sans(W_.Bold), TextSize = 10, TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = impAct}, {round(6)})
+			local impCan = new("TextButton", {Size = UDim2.new(0.5, -3, 1, 0), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.94, Text = (lang == "th") and "ปิด" or "Close", FontFace = sans(W_.Medium), TextSize = 10, Tx = "sub", AutoButtonColor = false, BorderSizePixel = 0, Parent = impAct}, {round(6), stroke("line", 1, C.lineTr)})
+			themed(function() impGo.BackgroundColor3 = C.accent; impGo.TextColor3 = C.accentFg end)
+
+			local function renderNewCfg()
+				nProfiles = collectProfiles()
+				local exists = false
+				for _, nm in ipairs(nProfiles) do if nm == nActive then exists = true; break end end
+				if not exists then nActive = nProfiles[1] end
+
+				savedLbl.Text = (lang == "th") and "เลือกไฟล์โปรไฟล์" or "Saved profiles"
+				togCreateB.Text = (lang == "th") and "+ สร้างไฟล์" or "+ Create"
+				dName.PlaceholderText = (lang == "th") and "ตั้งชื่อไฟล์ใหม่..." or "Config name..."
+				dCreateB.Text = (lang == "th") and "สร้างเลย" or "Create"
+				dCancelB.Text = (lang == "th") and "ยกเลิก" or "Cancel"
+				nLoadB.Text = (lang == "th") and "โหลด" or "Load"
+				nSaveB.Text = (lang == "th") and "บันทึก" or "Save"
+				nDelB.Text = nConfirmDel and ((lang == "th") and "ยืนยัน?" or "Confirm?") or ((lang == "th") and "ลบ" or "Delete")
+				alLbl.Text = (lang == "th") and "โหลดอัตโนมัติ" or "Auto-load selected"
+				nExpB.Text = (lang == "th") and "คัดลอกโค้ด" or "Copy Code"
+				nImpB.Text = (lang == "th") and "นำเข้าโค้ด" or "Import Code"
+				impGo.Text = (lang == "th") and "นำเข้า" or "Import"
+				impCan.Text = (lang == "th") and "ปิด" or "Close"
+
+				for _, ch in ipairs(nList:GetChildren()) do
+					if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
+				end
+				if #nProfiles == 0 then
+					T{
+						p = nList,
+						t = (lang == "th") and "ยังไม่มีไฟล์ — กด \"+ สร้างไฟล์\" ด้านบน" or "No profiles — tap \"+ Create\" above",
+						f = sans(W_.Regular), s = 10, c = "mute", xa = Enum.TextXAlignment.Center,
+						sz = UDim2.new(1, 0, 0, 112),
+					}
+					return
+				end
+				for idx, nm in ipairs(nProfiles) do
+					local isSel = (nm == nActive)
+					local pTheme = readCfgTheme(nm)
+					local dotCol = THEME_DOTS[pTheme] or C.accent
+					local card = new("TextButton", {
+						LayoutOrder = idx, Size = UDim2.new(1, 0, 0, 42),
+						BackgroundColor3 = isSel and C.accent or rgb(255, 255, 255),
+						BackgroundTransparency = isSel and 0.89 or 0.96,
+						Text = "", AutoButtonColor = false, BorderSizePixel = 0, Parent = nList,
+					}, {round(8), stroke(isSel and C.accent or C.line, 1, isSel and 0.42 or C.lineTr)})
+
+					new("Frame", {
+						Size = UDim2.fromOffset(8, 8), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 11, 0.5, 0),
+						BackgroundColor3 = dotCol, BorderSizePixel = 0, Parent = card,
+					}, {round("full")})
+
+					local nmLbl = T{p = card, t = nm, f = sans(isSel and W_.Bold or W_.SemiBold), s = 11, c = "text", pos = UDim2.fromOffset(27, 6), sz = UDim2.new(1, -56, 0, 16)}
+					nmLbl.TextTruncate = Enum.TextTruncate.AtEnd
+					local subTxt = ((lang == "th") and ("ธีม " .. pTheme) or ("Theme " .. pTheme)) .. ((isSel and alOn) and " · Auto-Load" or "")
+					local subLbl = T{p = card, t = subTxt, f = sans(W_.Regular), s = 9.2, c = "mute", pos = UDim2.fromOffset(27, 22), sz = UDim2.new(1, -56, 0, 14)}
+					subLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+					if isSel then
+						local ck = new("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.ok, BackgroundTransparency = 0.14, BorderSizePixel = 0, Parent = card}, {round("full")})
+						icon(ck, "check", 10, rgb(6, 22, 12), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+					end
+
+					card.MouseButton1Click:Connect(function()
+						nActive = nm
+						nConfirmDel = false
+						if alOn then State.autoloadFile = nm; saveState() end
+						renderNewCfg()
+					end)
+				end
+			end
+
+			togCreateB.MouseButton1Click:Connect(function()
+				nThemePick = ThemeName; paintChips()
+				nDrawerOpen = not nDrawerOpen
+				drawer.Visible = nDrawerOpen
+			end)
+			dCancelB.MouseButton1Click:Connect(function()
+				nDrawerOpen = false; drawer.Visible = false; dName.Text = ""
+			end)
+			dCreateB.MouseButton1Click:Connect(function()
+				local nm = cleanCfgName(dName.Text)
+				if nm == "" then
+					local listNow = collectProfiles()
+					local used = {}
+					for _, x in ipairs(listNow) do used[x] = true end
+					local k = #listNow + 1
+					while used["Profile_" .. tostring(k)] do k += 1 end
+					nm = "Profile_" .. tostring(k)
+				end
+				local prevTheme = ThemeName
+				if nThemePick ~= ThemeName and THEMES[nThemePick] then setTheme(nThemePick) end
+				local ok, err = cfgSave(nm, "")
+				if not ok and prevTheme ~= ThemeName then setTheme(prevTheme) end
+				if ok then
+					nActive = nm; dName.Text = ""; nDrawerOpen = false; drawer.Visible = false; nConfirmDel = false
+					if alOn then State.autoload = true; State.autoloadFile = nm; saveState() end
+					renderNewCfg()
+				end
+				notify{Title = ok and ((lang == "th") and "สร้างไฟล์สำเร็จ" or "Created") or "Error", Content = ok and (nm .. " (" .. nThemePick .. ")") or tostring(err or "No file API"), Type = ok and "success" or "warning", Duration = 2.2}
+			end)
+			nLoadB.MouseButton1Click:Connect(function()
+				if not nActive then notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File", Content = (lang == "th") and "คลิกเลือกโปรไฟล์จากรายการ" or "Select a profile first", Type = "warning", Duration = 2.0}; return end
+				local ok = cfgLoad(nActive)
+				if ok and alOn then State.autoloadFile = nActive; saveState() end
+				renderNewCfg()
+				notify{Title = ok and ((lang == "th") and "โหลดไฟล์แล้ว" or "Loaded") or "Error", Content = nActive, Type = ok and "success" or "warning", Duration = 2.0}
+			end)
+			nSaveB.MouseButton1Click:Connect(function()
+				if not nActive then notify{Title = (lang == "th") and "ยังไม่ได้เลือกไฟล์" or "No File", Content = (lang == "th") and "สร้างหรือเลือกไฟล์ก่อน" or "Create or select a file first", Type = "warning", Duration = 2.0}; return end
+				local ok, err = cfgSave(nActive, "")
+				if ok then renderNewCfg() end
+				notify{Title = ok and ((lang == "th") and "บันทึกเรียบร้อย" or "Saved") or "Error", Content = ok and nActive or tostring(err or "No file API"), Type = ok and "success" or "warning", Duration = 2.0}
+			end)
+			nDelB.MouseButton1Click:Connect(function()
+				if not nActive then return end
+				if not nConfirmDel then
+					nConfirmDel = true; renderNewCfg()
+					task.delay(3.0, function() if nConfirmDel then nConfirmDel = false; if newCfgWrap.Parent then renderNewCfg() end end end)
+					return
+				end
+				local target = nActive; nConfirmDel = false
+				local ok = cfgDelete(target)
+				nActive = nil; renderNewCfg()
+				notify{Title = ok and ((lang == "th") and "ลบแล้ว" or "Deleted") or "Error", Content = target, Type = ok and "info" or "warning", Duration = 2.0}
+			end)
+			alRow.MouseButton1Click:Connect(function()
+				alOn = not alOn
+				State.autoload = alOn
+				State.autoloadFile = (alOn and nActive) or nil
+				saveState(); paintAL(); renderNewCfg()
+			end)
+			nExpB.MouseButton1Click:Connect(function()
+				local code = exportCode()
+				if setclipboard then pcall(setclipboard, code) end
+				notify{Title = (lang == "th") and "คัดลอกโค้ดแล้ว" or "Copied Code", Content = nActive or "ZUI1", Type = "success", Duration = 2.0}
+			end)
+			nImpB.MouseButton1Click:Connect(function()
+				nImportOpen = not nImportOpen; impBox.Visible = nImportOpen
+			end)
+			impCan.MouseButton1Click:Connect(function()
+				nImportOpen = false; impBox.Visible = false; impIn.Text = ""
+			end)
+			impGo.MouseButton1Click:Connect(function()
+				local raw = impIn.Text:gsub("^%s+", ""):gsub("%s+$", "")
+				local ok, res = importCode(raw)
+				if ok then
+					nImportOpen = false; impBox.Visible = false; impIn.Text = ""
+					renderNewCfg()
+					notify{Title = (lang == "th") and "นำเข้าโค้ดแล้ว" or "Imported", Content = tostring(res) .. " flags", Type = "success", Duration = 2.2}
+				else
+					notify{Title = (lang == "th") and "โค้ดไม่ถูกต้อง" or "Invalid Code", Content = tostring(res or "ZUI1:..."), Type = "warning", Duration = 2.2}
+				end
+			end)
+
+			table.insert(langCallbacks, function() if newCfgWrap.Parent then renderNewCfg() end end)
+			renderNewCfg()
+		end
+
+		-- Classic Config Manager (kept intact strictly for "old" layout mode)
+		do
 		local function cleanCfgName(raw)
 			local s = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
 			s = s:gsub("[%c\\/:*?\"<>|]+", "_")
@@ -4557,7 +5628,7 @@ function Library:CreateWindow(opts)
 
 
 		-- Row 1: Name input + separate Create button
-		local createRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = cfgBody})
+		local createRow = new("Frame", {LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Parent = oldCfgWrap})
 		local nameBox = new("TextBox", {
 			Size = UDim2.new(1, -86, 1, 0), BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.58,
 			Text = "", PlaceholderText = (lang == "th") and "ชื่อไฟล์..." or "File name...",
@@ -4580,7 +5651,7 @@ function Library:CreateWindow(opts)
 			BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.72,
 			BorderSizePixel = 0, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollBarThickness = 3, ScrollBarImageColor3 = Color3.new(1, 1, 1), ScrollBarImageTransparency = 0.80,
-			Parent = cfgBody,
+			Parent = oldCfgWrap,
 		}, {
 			round(8), stroke("line", 1, C.lineTr),
 			new("UIPadding", {PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5), PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5)}),
@@ -4592,13 +5663,13 @@ function Library:CreateWindow(opts)
 			LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 32),
 			BackgroundColor3 = C.accent,
 			Text = (lang == "th") and "บันทึก" or "Save", FontFace = sans(W_.Bold), TextSize = 11.2,
-			TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = cfgBody,
+			TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, Parent = oldCfgWrap,
 		}, {round(7)})
 		themed(function() saveB.BackgroundColor3 = C.accent; saveB.TextColor3 = C.accentFg end)
 		mkBounce(saveB)
 
 		-- Row 4: Delete Selected & Delete All
-		local delRow = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = cfgBody}, {
+		local delRow = new("Frame", {LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, Parent = oldCfgWrap}, {
 			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7)}),
 		})
 		local delOneB = new("TextButton", {
@@ -4696,7 +5767,7 @@ function Library:CreateWindow(opts)
 		end
 
 		table.insert(langCallbacks, function()
-			if unloaded or not cfgBody.Parent then return end
+			if unloaded or not oldCfgWrap.Parent then return end
 			nameBox.PlaceholderText = (lang == "th") and "ชื่อไฟล์..." or "File name..."
 			refreshProfileUI()
 		end)
@@ -4757,7 +5828,7 @@ function Library:CreateWindow(opts)
 				confirmDelOne = true
 				refreshProfileUI()
 				task.delay(3.0, function()
-					if confirmDelOne then confirmDelOne = false; if cfgBody.Parent then refreshProfileUI() end end
+					if confirmDelOne then confirmDelOne = false; if oldCfgWrap.Parent then refreshProfileUI() end end
 				end)
 				return
 			end
@@ -4782,7 +5853,7 @@ function Library:CreateWindow(opts)
 				confirmDelAll = true
 				refreshProfileUI()
 				task.delay(3.0, function()
-					if confirmDelAll then confirmDelAll = false; if cfgBody.Parent then refreshProfileUI() end end
+					if confirmDelAll then confirmDelAll = false; if oldCfgWrap.Parent then refreshProfileUI() end end
 				end)
 				return
 			end
@@ -4834,6 +5905,8 @@ function Library:CreateWindow(opts)
 			local ok = Library.CopyText(game.PlaceId)
 			notify{Title = "Copy PlaceId", Content = ok and ("Copied " .. tostring(game.PlaceId)) or tostring(game.PlaceId), Type = ok and "success" or "info", Duration = 2.2}
 		end)
+
+		end
 
 		-- RIGHT 2: Quick Navigation & Test Toast
 		local actBody = makeSecS(rightCol, 2, "zap", "Quick Actions")
@@ -5058,14 +6131,20 @@ function Library:CreateWindow(opts)
 		_runLoadingSplash()
 	end
 
+	installElements({Window = Window, CFG = CFG, C = C, Tabs = Tabs, new = new, T = T, stroke = stroke, icon = icon, themed = themed, bind = bind})
+
 	-- Ready-made built-in tabs (Home first, Settings pinned rightmost)
 	-- Pass AutoHome = false / AutoSettings = false in CreateWindow to disable.
 	if CFG.AutoHome then
 		Window:AddHome(type(opts.HomeOpts) == "table" and opts.HomeOpts or nil)
 	end
+	if opts.AutoGuide ~= false then
+		Window:AddGuide(type(opts.GuideOpts) == "table" and opts.GuideOpts or nil)
+	end
 	if CFG.AutoSettings then
 		Window:AddSettings(type(opts.SettingsOpts) == "table" and opts.SettingsOpts or nil)
 	end
+	_lay.apply(_lay.mode, true)
 	if CFG.AutoHome and Tabs[(type(opts.HomeOpts) == "table" and opts.HomeOpts.Name) or "Home"] then
 		selectTab((type(opts.HomeOpts) == "table" and opts.HomeOpts.Name) or "Home")
 	end
