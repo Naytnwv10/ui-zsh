@@ -431,20 +431,36 @@ local function installElements(X)
 		function Sec:AddToggle(o)
 			o = o or {}
 			local state = (o.Default == true)
-			local b = row(34, "TextButton")
-			T{p = b, t = o.Title or "Toggle", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(1, -50, 1, 0)}
-			local track = new("Frame", {Size = UDim2.fromOffset(38, 21), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), BorderSizePixel = 0, Parent = b}, {round("full"), stroke("line", 1, C.lineTr)})
-			local knob = new("Frame", {Size = UDim2.fromOffset(15, 15), AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0, Parent = track}, {round("full")})
-			local function paintToggle()
-				track.BackgroundColor3 = state and C.accent or Color3.new(1, 1, 1)
-				track.BackgroundTransparency = state and 0 or 0.88
-				knob.BackgroundColor3 = state and C.accentFg or rgb(230, 234, 240)
-				knob.Position = UDim2.new(0, state and 20 or 3, 0.5, 0)
+			local b = row(36, "TextButton")
+			T{p = b, t = o.Title or "Toggle", f = sans(W_.Medium), s = 11.5, c = "text", sz = UDim2.new(1, -52, 1, 0)}
+			local tStr = stroke(state and C.accent or Color3.new(1, 1, 1), 1, state and 0.45 or 0.88)
+			local track = new("Frame", {Size = UDim2.fromOffset(38, 20), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), BorderSizePixel = 0, Parent = b}, {round("full"), tStr})
+			local knob = new("Frame", {Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0, Parent = track}, {round("full")})
+			local function paintToggle(instant)
+				local bg = state and C.accent or Color3.new(1, 1, 1)
+				local bgTr = state and 0 or 0.90
+				local kCol = state and C.accentFg or rgb(230, 234, 240)
+				local kPos = UDim2.new(0, state and 21 or 3, 0.5, 0)
+				tStr.Color = state and C.accent or Color3.new(1, 1, 1)
+				tStr.Transparency = state and 0.45 or 0.88
+				if instant then
+					track.BackgroundColor3 = bg
+					track.BackgroundTransparency = bgTr
+					knob.BackgroundColor3 = kCol
+					knob.Position = kPos
+				else
+					tween(track, 0.16, {BackgroundColor3 = bg, BackgroundTransparency = bgTr})
+					tweenE(knob, 0.22, {Position = kPos, BackgroundColor3 = kCol}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+				end
 			end
-			themed(paintToggle)
+			themed(function(instant) paintToggle(instant) end)
 			local obj = {}
 			function obj.Get() return state end
-			function obj.Set(v) state = v and true or false; paintToggle(); fire(o.Callback, state) end
+			function obj.Set(v, silent)
+				state = v and true or false
+				paintToggle(false)
+				if not silent then fire(o.Callback, state) end
+			end
 			b.MouseButton1Click:Connect(function() obj.Set(not state) end)
 			return register(o, obj)
 		end
@@ -520,68 +536,248 @@ local function installElements(X)
 		function Sec:AddDropdown(o)
 			o = o or {}
 			local multi = (o.Multi == true)
-			local options = table.clone(o.Options or {})
+			local options = {}
+			local function normalizeOpts(raw)
+				table.clear(options)
+				for _, it in ipairs(raw or {}) do
+					if type(it) == "table" then
+						options[#options + 1] = {
+							name = tostring(it.name or it.label or it.value or ""),
+							desc = tostring(it.desc or ""),
+							ic = tostring(it.ic or it.icon or "list"),
+						}
+					else
+						options[#options + 1] = { name = tostring(it), desc = "", ic = "list" }
+					end
+				end
+			end
+			local function findOpt(name)
+				for _, it in ipairs(options) do if it.name == name then return it end end
+				return nil
+			end
+			normalizeOpts(o.Options)
 			local selected = {}
 			local function choose(v)
 				table.clear(selected)
 				if type(v) == "table" then
-					for _, x in ipairs(v) do
-						if table.find(options, x) then table.insert(selected, x); if not multi then break end end
+					for k, x in pairs(v) do
+						local nm = (type(k) == "number") and tostring(x) or (x == true and tostring(k) or nil)
+						if nm and findOpt(nm) and not table.find(selected, nm) then
+							table.insert(selected, nm)
+							if not multi then break end
+						end
 					end
-				elseif v ~= nil and table.find(options, v) then
-					table.insert(selected, v)
+				elseif v ~= nil and findOpt(tostring(v)) then
+					table.insert(selected, tostring(v))
 				end
 			end
 			choose(o.Default)
-			local head = row(32, "TextButton")
-			T{p = head, t = o.Title or "Dropdown", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(0.5, 0, 1, 0)}
-			local cur = T{p = head, f = sans(W_.SemiBold), s = 11, c = "sub", xa = Enum.TextXAlignment.Right, sz = UDim2.new(0.5, -20, 1, 0), pos = UDim2.fromScale(0.5, 0)}
+
+			local rFrame = row(38)
+			T{p = rFrame, t = o.Title or "Dropdown", f = sans(W_.Medium), s = 11.4, c = "text", sz = UDim2.new(1, -148, 1, 0)}
+			local trig = new("TextButton", {
+				Size = UDim2.fromOffset(138, 28), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0),
+				BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.62, Text = "",
+				AutoButtonColor = false, BorderSizePixel = 0, Parent = rFrame,
+			}, {round(8), stroke("line", 1, C.lineTr)})
+			local trSc = new("UIScale", {Parent = trig})
+			trig.MouseButton1Down:Connect(function() tween(trSc, 0.08, {Scale = 0.96}) end)
+			trig.MouseButton1Up:Connect(function() tweenE(trSc, 0.20, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end)
+			trig.MouseLeave:Connect(function() tweenE(trSc, 0.16, {Scale = 1}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out) end)
+			local cur = T{p = trig, f = sans(W_.Medium), s = 10.8, c = "text", pos = UDim2.fromOffset(11, 0), sz = UDim2.new(1, -28, 1, 0)}
 			cur.TextTruncate = Enum.TextTruncate.AtEnd
-			icon(head, "chevron-down", 13, "sub", UDim2.fromScale(1, 0.5), Vector2.new(1, 0.5))
-			local list = new("Frame", {LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, Parent = card}, {vlist(4)})
-			local obj, buttons = {}, {}
+			icon(trig, "chevron-down", 12, "sub", UDim2.new(1, -9, 0.5, 0), Vector2.new(1, 0.5))
+
+			local obj = {}
 			function obj.Get()
 				if multi then return table.clone(selected) end
 				return selected[1]
 			end
 			local function paintDrop()
-				cur.Text = #selected > 0 and table.concat(selected, ", ") or "เลือก..."
-				for name, b in pairs(buttons) do
-					local on = table.find(selected, name) ~= nil
-					b.BackgroundColor3 = on and C.accent or Color3.new(1, 1, 1)
-					b.BackgroundTransparency = on and 0 or 0.94
-					b.TextColor3 = on and C.accentFg or C.text
+				if multi then
+					cur.Text = (#selected > 0) and (tostring(#selected) .. " Selected") or "เลือก..."
+				else
+					cur.Text = selected[1] or "เลือก..."
 				end
 			end
-			function obj.Set(v) choose(v); paintDrop(); fire(o.Callback, obj.Get()) end
-			local function rebuild()
-				for _, b in pairs(buttons) do b:Destroy() end
-				table.clear(buttons)
-				for i, name in ipairs(options) do
-					local b = new("TextButton", {LayoutOrder = i, Size = UDim2.new(1, 0, 0, 27), Text = tostring(name), FontFace = sans(W_.Medium), TextSize = 11, AutoButtonColor = false, BorderSizePixel = 0, Parent = list}, {round(7)})
-					buttons[name] = b
-					b.MouseButton1Click:Connect(function()
-						if multi then
-							local nxt = table.clone(selected)
-							local at = table.find(nxt, name)
-							if at then table.remove(nxt, at) else table.insert(nxt, name) end
-							obj.Set(nxt)
-						else
-							list.Visible = false
-							obj.Set(name)
-						end
-					end)
-				end
+			function obj.Set(v, silent)
+				choose(v)
 				paintDrop()
+				if not silent then fire(o.Callback, obj.Get()) end
 			end
 			function obj.Refresh(newOptions)
-				options = table.clone(newOptions or {})
+				normalizeOpts(newOptions)
 				choose(table.clone(selected))
-				rebuild()
+				paintDrop()
 			end
-			rebuild()
+			paintDrop()
 			themed(paintDrop)
-			head.MouseButton1Click:Connect(function() list.Visible = not list.Visible end)
+
+			local function openPickerModal()
+				local host = Window.Inner or Window.Root or Window.Gui
+				local prev = host:FindFirstChild("ZenithPickerModalOverlay")
+				if prev then prev:Destroy() end
+
+				local tempSet = {}
+				for _, nm in ipairs(selected) do tempSet[nm] = true end
+				local function countTemp()
+					local c = 0; for _ in pairs(tempSet) do c += 1 end; return c
+				end
+
+				local surfTop = C.winA:Lerp(C.accent, 0.04)
+				local surfBot = C.winB:Lerp(Color3.new(0, 0, 0), 0.12)
+
+				local overlay = new("Frame", {
+					Name = "ZenithPickerModalOverlay", Size = UDim2.fromScale(1, 1),
+					BackgroundColor3 = rgb(0, 0, 0), BackgroundTransparency = 0.48,
+					ZIndex = 180, Parent = host,
+				}, {round(L.R_WIN)})
+				local modal = new("Frame", {
+					Size = UDim2.fromOffset(548, 352), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+					BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 185, Parent = overlay,
+				}, {
+					round(16), stroke(C.accent, 1, 0.72),
+					new("UIGradient", {Rotation = 90, Color = ColorSequence.new(surfTop, surfBot)}),
+				})
+				local msc = new("UIScale", {Scale = 0.94, Parent = modal})
+				tweenE(msc, 0.22, {Scale = 1}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+				local function closeModal()
+					tweenE(msc, 0.14, {Scale = 0.94}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+					tween(overlay, 0.14, {BackgroundTransparency = 1})
+					task.delay(0.15, function() if overlay.Parent then overlay:Destroy() end end)
+				end
+
+				new("Frame", {Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = C.accent, BackgroundTransparency = 0.42, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
+				local tLbl = T{p = modal, t = o.Title or (multi and "Select Options" or "Choose Option"), f = sans(W_.Bold), s = 14, c = "text", pos = UDim2.fromOffset(18, 13), sz = UDim2.fromOffset(260, 22)}
+				tLbl.ZIndex = 186
+				tLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+				local modePill = new("Frame", {
+					Size = UDim2.fromOffset(88, 20), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -54, 0, 24),
+					BackgroundColor3 = C.accent, BackgroundTransparency = 0.86, BorderSizePixel = 0, ZIndex = 186, Parent = modal,
+				}, {round("full"), stroke(C.accent, 1, 0.65)})
+				T{p = modePill, t = multi and "Multi-Select" or "Single-Select", f = sans(W_.SemiBold), s = 9.5, c = "accent", xa = Enum.TextXAlignment.Center}.ZIndex = 187
+
+				local closeX = new("TextButton", {
+					Size = UDim2.fromOffset(28, 28), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 10),
+					Bg = "row", Tr = "rowTr", Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = modal,
+				}, {round(8), stroke("line", 1, C.lineTr)})
+				icon(closeX, "x", 13, "sub", UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 188
+				closeX.MouseButton1Click:Connect(closeModal)
+
+				new("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromOffset(0, 48), BackgroundColor3 = C.accent, BackgroundTransparency = 0.86, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
+
+				local searchWrap = new("Frame", {
+					Size = UDim2.new(1, -36, 0, 36), Position = UDim2.fromOffset(18, 60),
+					BackgroundColor3 = surfBot, BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 186, Parent = modal,
+				}, {round(10), stroke(C.accent, 1, 0.78)})
+				icon(searchWrap, "search", 13, "mute", UDim2.new(0, 12, 0.5, 0), Vector2.new(0, 0.5)).ZIndex = 187
+				local searchBox = new("TextBox", {
+					Size = UDim2.new(1, -38, 1, 0), Position = UDim2.fromOffset(32, 0),
+					BackgroundTransparency = 1, Text = "", PlaceholderText = "ค้นหา...",
+					FontFace = sans(W_.Regular), TextSize = 12, TextColor3 = C.text, PlaceholderColor3 = C.mute,
+					TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, BorderSizePixel = 0, ZIndex = 187, Parent = searchWrap,
+				})
+
+				local gridScroll = new("ScrollingFrame", {
+					Size = UDim2.new(1, -30, 0, 188), Position = UDim2.fromOffset(15, 106),
+					BackgroundTransparency = 1, BorderSizePixel = 0,
+					CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+					ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent, ScrollBarImageTransparency = 0.65,
+					ZIndex = 186, Parent = modal,
+				}, {
+					new("UIPadding", {PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 7)}),
+					new("UIGridLayout", {CellSize = UDim2.new(0.5, -5, 0, 58), CellPadding = UDim2.fromOffset(10, 9), SortOrder = Enum.SortOrder.LayoutOrder}),
+				})
+
+				local doneBtnRef
+				local function renderGrid(q)
+					for _, ch in ipairs(gridScroll:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
+					local ql = (q or ""):lower()
+					for idx, it in ipairs(options) do
+						if ql == "" or it.name:lower():find(ql, 1, true) or it.desc:lower():find(ql, 1, true) then
+							local on = (tempSet[it.name] == true)
+							local cBtn = new("TextButton", {
+								LayoutOrder = idx, BackgroundColor3 = on and C.accent or surfTop:Lerp(Color3.new(1, 1, 1), 0.05),
+								BackgroundTransparency = on and 0.87 or 0.35, Text = "", AutoButtonColor = false,
+								BorderSizePixel = 0, ZIndex = 187, Parent = gridScroll,
+							}, {round(11), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.45 or 0.90)})
+
+							local ib = new("Frame", {
+								Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 11, 0.5, 0),
+								BackgroundColor3 = surfBot, BackgroundTransparency = on and 0.15 or 0.35,
+								BorderSizePixel = 0, ZIndex = 188, Parent = cBtn,
+							}, {round(8), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.65 or 0.90)})
+							icon(ib, it.ic, 15, on and "accent" or "sub", UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 189
+
+							local nameLbl = T{p = cBtn, t = it.name, f = sans(W_.SemiBold), s = 12, c = "text", pos = UDim2.fromOffset(54, it.desc ~= "" and 12 or 20), sz = UDim2.new(1, -86, 0, 18)}
+							nameLbl.ZIndex = 188
+							nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+							if it.desc ~= "" then
+								local dLbl = T{p = cBtn, t = it.desc, f = sans(W_.Regular), s = 10, c = "mute", pos = UDim2.fromOffset(54, 31), sz = UDim2.new(1, -86, 0, 15)}
+								dLbl.ZIndex = 188
+								dLbl.TextTruncate = Enum.TextTruncate.AtEnd
+							end
+
+							local ind = new("Frame", {
+								Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
+								BackgroundColor3 = on and C.accent or surfBot, BackgroundTransparency = on and 0 or 0.30,
+								BorderSizePixel = 0, ZIndex = 188, Parent = cBtn,
+							}, {round(multi and 5 or "full"), stroke(on and C.accent or Color3.new(1, 1, 1), 1, on and 0.1 or 0.80)})
+							if on then
+								icon(ind, "check", 11, C.accentFg, UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)).ZIndex = 189
+							end
+
+							cBtn.MouseButton1Click:Connect(function()
+								if multi then
+									tempSet[it.name] = (not tempSet[it.name]) or nil
+									renderGrid(searchBox.Text)
+									if doneBtnRef then doneBtnRef.Text = "Done (" .. tostring(countTemp()) .. ")" end
+								else
+									obj.Set(it.name)
+									closeModal()
+								end
+							end)
+						end
+					end
+				end
+				renderGrid("")
+				searchBox:GetPropertyChangedSignal("Text"):Connect(function() renderGrid(searchBox.Text) end)
+
+				new("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromOffset(0, 300), BackgroundColor3 = C.accent, BackgroundTransparency = 0.86, BorderSizePixel = 0, ZIndex = 186, Parent = modal})
+				local foot = new("Frame", {Size = UDim2.new(1, -36, 0, 32), Position = UDim2.fromOffset(18, 310), BackgroundTransparency = 1, ZIndex = 186, Parent = modal})
+				if multi then
+					local allB = new("TextButton", {Size = UDim2.fromOffset(86, 30), Bg = "row", Tr = "rowTr", Text = "Select All", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "text", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = foot}, {round(8), stroke("line", 1, C.lineTr)})
+					allB.MouseButton1Click:Connect(function()
+						for _, it in ipairs(options) do tempSet[it.name] = true end
+						renderGrid(searchBox.Text)
+						if doneBtnRef then doneBtnRef.Text = "Done (" .. tostring(countTemp()) .. ")" end
+					end)
+					local clrB = new("TextButton", {Size = UDim2.fromOffset(78, 30), Position = UDim2.fromOffset(92, 0), BackgroundTransparency = 1, Text = "Clear All", FontFace = sans(W_.SemiBold), TextSize = 10.8, Tx = "sub", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = foot})
+					clrB.MouseButton1Click:Connect(function()
+						table.clear(tempSet)
+						renderGrid(searchBox.Text)
+						if doneBtnRef then doneBtnRef.Text = "Done (0)" end
+					end)
+				end
+				local doneB = new("TextButton", {
+					Size = UDim2.fromOffset(102, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+					BackgroundColor3 = C.accent, Text = multi and ("Done (" .. tostring(countTemp()) .. ")") or "Done", FontFace = sans(W_.Bold), TextSize = 11.2,
+					TextColor3 = C.accentFg, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 187, Parent = foot,
+				}, {round(8)})
+				doneBtnRef = doneB
+				doneB.MouseButton1Click:Connect(function()
+					if multi then
+						local out = {}
+						for _, it in ipairs(options) do if tempSet[it.name] then out[#out + 1] = it.name end end
+						obj.Set(out)
+					end
+					closeModal()
+				end)
+			end
+
+			trig.MouseButton1Click:Connect(openPickerModal)
 			return register(o, obj)
 		end
 
